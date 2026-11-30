@@ -1,25 +1,22 @@
 (function () {
     'use strict';
 
-    // ── Tuning (edit these, then restart the launcher) ──────────────────────
+    // Tuning: edit these, then restart the launcher.
     const INVERT_FORCE = false; // Flip to true if the wheel pulls into turns instead of centering
     const FORCE_GAIN = 0.75;    // 0.75 = balanced strength (0.5 to 1.0)
     const DEADZONE_S8 = 3;      // Filters out tiny +/-1..3 idle jitter
 
-    // ── Bridge plumbing ────────────────────────────────────────────────────
     const BRIDGE_URL = 'http://127.0.0.1:8765/ffb';
     const BINDING_NAME = '__ffbSend'; // Must match BINDING_NAME in ffb_bridge/config.py
 
-    // ── Wheel profiles ─────────────────────────────────────────────────────
-    // One entry per wheel model: which USB device to impersonate and how to
-    // read its force reports. The Python half of each profile lives in
+    // One entry per wheel model: the USB device to impersonate and how to read
+    // its force reports. The Python half of each profile lives in
     // ffb_bridge/wheels/<model>.py; add both halves to support a new wheel.
-    //
-    //   vendorId / productId  – USB ids; the product id is optional detail
-    //   maxForce              – DirectInput magnitude range
-    //   forceReport           – constant-force report id and signed 8-bit offset
-    //   stopReports           – "release the wheel" reports and stop subtypes
-    //   slots                 – effect slots the wheel acknowledges to the game
+    //   vendorId / productId  - USB ids; the product id is optional detail
+    //   maxForce              - DirectInput magnitude range
+    //   forceReport           - constant-force report id and signed 8-bit offset
+    //   stopReports           - "release the wheel" reports and stop subtypes
+    //   slots                 - effect slots the wheel acknowledges to the game
     const PROFILES = [
         {
             id: 'thrustmaster-t150',
