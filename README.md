@@ -25,10 +25,28 @@ Make sure all files are in the same folder:
 ```text
 nfsu2-t150-ffb/
 ├── launch_nfsu2_ffb.py   # Run this to start the FFB bridge + game window
-├── t150_ffb_bridge.py    # Windows DirectInput FFB server
+├── t150_ffb_bridge.py    # Entry point for the Windows DirectInput FFB server
 ├── bridge.js             # Virtual WebHID shim injected into the game
+├── t150_ffb/             # Implementation (see below)
 └── README.md
 ```
+
+### 🧩 How the package is organised
+
+Each file owns one job, so a change in one area does not ripple through the others:
+
+| Module | Responsibility |
+| :--- | :--- |
+| `t150_ffb/config.py` | The one place for paths, host/port, timings and force limits |
+| `t150_ffb/winapi.py` | ctypes structures, GUIDs, vtable lookup, hidden message window |
+| `t150_ffb/wheel.py` | Finds the wheel and owns its DirectInput constant-force effect |
+| `t150_ffb/state.py` | Thread-safe "what force did the page last ask for" |
+| `t150_ffb/control.py` | The loop that pushes state to the wheel and keeps it alive |
+| `t150_ffb/server.py` | The local HTTP endpoint the shim/relay posts to |
+| `t150_ffb/bridge.py` | Wires wheel + state + server together (`t150_ffb_bridge.py` calls this) |
+| `t150_ffb/browser.py` | Locates Chrome/Edge and builds the app-window arguments |
+| `t150_ffb/cdp.py` | Chrome DevTools client, shim injection and force relay |
+| `t150_ffb/launcher.py` | Orchestrates bridge process + game window (`launch_nfsu2_ffb.py` calls this) |
 
 ---
 

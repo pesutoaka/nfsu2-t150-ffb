@@ -1,0 +1,61 @@
+"""Starts the bridge, opens the game window and relays its force calls."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import subprocess
+import sys
+import time
+
+from . import browser, cdp, config
+
+
+def _read_shim(path: str) -> str:
+    with open(path, "r", encoding="utf-8") as handle:
+        return handle.read()
+
+
+def _shutdown(process: subprocess.Popen) -> None:
+    """Stop a child process, forcing it if it ignores the polite request."""
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=config.BRIDGE_SHUTDOWN_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def main() -> int:
+    required = (config.BRIDGE_SCRIPT, config.SHIM_SCRIPT)
+    missing = [os.path.basename(path) for path in required if not os.path.exists(path)]
+    if missing:
+        print(f"Error: missing {', '.join(missing)} in {config.BASE_DIR}.")
+        return 1
+
+    browser_path = browser.find_browser()
+    if browser_path is None:
+        print("Error: Could not find Google Chrome or Microsoft Edge.")
+        return 1
+
+    shim_source = _read_shim(config.SHIM_SCRIPT)
+
+    print("[Launcher] Starting T150 DirectInput FFB Bridge...")
+    bridge_process = subprocess.Popen([sys.executable, config.BRIDGE_SCRIPT])
+    try:
+        time.sleep(config.BRIDGE_STARTUP_DELAY)
+        print("[Launcher] Opening standalone PWA window...")
+        window_process = subprocess.Popen(browser.app_command(browser_path))
+        try:
+            asyncio.run(cdp.relay(shim_source, window_process))
+            window_process.wait()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            _shutdown(window_process)
+    finally:
+        print("[Launcher] Game window closed. Shutting down FFB Bridge...")
+        _shutdown(bridge_process)
+    return 0
