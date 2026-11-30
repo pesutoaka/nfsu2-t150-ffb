@@ -2,6 +2,10 @@
 
 Writing rules for agents that edit this repo. They apply to code, comments, docstrings, Markdown and commit messages.
 
+## Architecture
+
+`ARCHITECTURE.md` holds the layer map, the numbered invariants, the change map and the wheel seam contract. Read it before moving a module boundary, adding a wheel model or changing `bridge.js`.
+
 ## Characters
 
 - Stay inside plain ASCII: `-`, `->`, `"`, `'`, `...`, `*`.
