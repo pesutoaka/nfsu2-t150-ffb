@@ -5,7 +5,7 @@ Writing rules for agents that edit this repo. They apply to code, comments, docs
 ## Characters
 
 - Stay inside plain ASCII: `-`, `->`, `"`, `'`, `...`, `*`.
-- Em dashes and en dashes are banned outright. So are curly quotes, ellipsis and arrow characters, non-breaking spaces and box-drawing rules such as `──`.
+- Em dashes and en dashes are banned outright. So are curly quotes, ellipsis and arrow characters, non-breaking spaces and box-drawing rules.
 - Sentence breaks belong in the punctuation: a comma, a colon, a semicolon or a full stop.
 
 ## Comments
