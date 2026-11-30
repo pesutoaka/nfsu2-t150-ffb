@@ -12,7 +12,7 @@ from . import config
 from .control import ForceActuator
 from .server import create_server
 from .state import ForceState
-from .wheels import DirectInputForceFeedbackWheel
+from .wheels.directinput import DirectInputForceFeedbackWheel
 
 
 def _announce_client() -> None:

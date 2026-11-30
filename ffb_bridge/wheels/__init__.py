@@ -4,19 +4,8 @@
 ``thrustmaster`` and ``registry`` are the per-model data and the rule for
 picking which attached device to drive. Only ``thrustmaster.py`` names a
 specific wheel; a new model gets its own module there.
+
+Kept import-free on purpose: importing wheel data (``wheels.profile``) should
+not pull in ctypes and DirectInput, and ``wheels.directinput`` must stay the
+only module that does.
 """
-
-from .directinput import DirectInputForceFeedbackWheel
-from .profile import DEFAULT_PROFILE, WheelProfile
-from .registry import PROFILES, choose, resolve
-from .winapi import DirectInputError
-
-__all__ = [
-    "DEFAULT_PROFILE",
-    "DirectInputError",
-    "DirectInputForceFeedbackWheel",
-    "PROFILES",
-    "WheelProfile",
-    "choose",
-    "resolve",
-]
