@@ -104,11 +104,11 @@ DirectInput itself, meaning enumeration, cooperative level and effect creation a
 
 ## Layout rule for wheel models
 
-One module per model, named after the model, directly in `wheels/`:
+One module per profile, directly in `wheels/`, named after what it covers. A module covers one model, or a vendor family that speaks the same constant-force protocol:
 
 ```text
-wheels/thrustmaster.py     # the T150 profile
-wheels/<vendor>_<model>.py # next model, same shape
+wheels/thrustmaster.py  # T150 profile, deliberately also claims the T300/T500
+wheels/logitech.py      # next family, same shape
 ```
 
 A profile is a single data object, so a directory per model adds depth and import ceremony without isolating anything. The bid to revisit this:
