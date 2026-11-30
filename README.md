@@ -27,7 +27,7 @@ nfsu2-t150-ffb/
 ├── launch_nfsu2_ffb.py   # Run this to start the FFB bridge + game window
 ├── t150_ffb_bridge.py    # Entry point for the Windows DirectInput FFB server
 ├── bridge.js             # Virtual WebHID shim injected into the game
-├── t150_ffb/             # Implementation (see below)
+├── ffb_bridge/           # Implementation: app layer + wheels/ hardware layer
 └── README.md
 ```
 
@@ -37,16 +37,32 @@ Each file owns one job, so a change in one area does not ripple through the othe
 
 | Module | Responsibility |
 | :--- | :--- |
-| `t150_ffb/config.py` | The one place for paths, host/port, timings and force limits |
-| `t150_ffb/winapi.py` | ctypes structures, GUIDs, vtable lookup, hidden message window |
-| `t150_ffb/wheel.py` | Finds the wheel and owns its DirectInput constant-force effect |
-| `t150_ffb/state.py` | Thread-safe "what force did the page last ask for" |
-| `t150_ffb/control.py` | The loop that pushes state to the wheel and keeps it alive |
-| `t150_ffb/server.py` | The local HTTP endpoint the shim/relay posts to |
-| `t150_ffb/bridge.py` | Wires wheel + state + server together (`t150_ffb_bridge.py` calls this) |
-| `t150_ffb/browser.py` | Locates Chrome/Edge and builds the app-window arguments |
-| `t150_ffb/cdp.py` | Chrome DevTools client, shim injection and force relay |
-| `t150_ffb/launcher.py` | Orchestrates bridge process + game window (`launch_nfsu2_ffb.py` calls this) |
+| `ffb_bridge/config.py` | Paths, host/port, CDP binding name and timings — no wheel data |
+| `ffb_bridge/state.py` | Thread-safe "what force did the page last ask for" |
+| `ffb_bridge/control.py` | The loop that pushes state to the wheel and keeps it alive |
+| `ffb_bridge/server.py` | The local HTTP endpoint the shim/relay posts to |
+| `ffb_bridge/bridge.py` | Wires wheel + state + server together (`t150_ffb_bridge.py` calls this) |
+| `ffb_bridge/browser.py` | Locates Chrome/Edge and builds the app-window arguments |
+| `ffb_bridge/cdp.py` | Chrome DevTools client, shim injection and force relay |
+| `ffb_bridge/launcher.py` | Orchestrates bridge process + game window (`launch_nfsu2_ffb.py` calls this) |
+
+Everything that talks to a wheel sits behind one seam, `ffb_bridge/wheels/`:
+
+| Module | Responsibility |
+| :--- | :--- |
+| `ffb_bridge/wheels/winapi.py` | ctypes structures, GUIDs, vtable lookup, hidden message window |
+| `ffb_bridge/wheels/directinput.py` | Finds a wheel and owns its DirectInput constant-force effect |
+| `ffb_bridge/wheels/profile.py` | `WheelProfile`: the data that differs between wheels |
+| `ffb_bridge/wheels/registry.py` | Known profiles and which attached device to drive |
+| `ffb_bridge/wheels/thrustmaster.py` | The T150's numbers — the only model-specific Python file |
+
+### 🎡 Adding another wheel
+
+Wheel support is data, not code branches. To support a new model:
+
+1. Add `ffb_bridge/wheels/<model>.py` with its `WheelProfile` (product-name hints, force range, self-test kick) next to `thrustmaster.py`, and list it in `registry.PROFILES` — earliest entry wins.
+2. Add its report layout to the `PROFILES` array at the top of `bridge.js` (USB ids, constant-force report, stop reports, effect slots).
+3. If it needs a DirectInput feature no wheel has needed yet (extra axes, a periodic effect), extend `wheels/directinput.py`; nothing else in the project refers to a specific model.
 
 ---
 

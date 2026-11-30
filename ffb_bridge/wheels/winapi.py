@@ -1,7 +1,7 @@
 """ctypes bindings for the slice of Win32 and DirectInput8 this project uses.
 
 Only marshalling lives here: structures, GUIDs, vtable lookup and the hidden
-message window. Wheel behaviour belongs in :mod:`t150_ffb.wheel`.
+message window. Wheel behaviour belongs in :mod:`ffb_bridge.wheels.directinput`.
 """
 
 from __future__ import annotations
@@ -196,7 +196,7 @@ class HiddenWindow:
         self.hwnd = self.user32.CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             "STATIC",
-            "T150FFBBridge",
+            "FFBBridge",
             WS_POPUP | WS_VISIBLE,
             0, 0, 1, 1,
             None, None, self.module_handle, None,

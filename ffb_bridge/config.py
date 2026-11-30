@@ -1,7 +1,8 @@
-"""Configuration shared by the launcher, the bridge and the shim.
+"""Application plumbing and tuning shared by the launcher, the bridge and the shim.
 
-Everything the launcher and the bridge must agree on lives here so the values
-are defined once instead of being repeated in each script.
+Deliberately model-free: anything that differs between wheels lives in
+:mod:`ffb_bridge.wheels.profile` instead, so this file does not change when a
+new wheel is supported.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ PORT = 8765
 FORCE_PATH = "/ffb"
 
 # Name of the CDP binding that bridge.js calls. Kept in sync with bridge.js.
-BINDING_NAME = "__t150Send"
+BINDING_NAME = "__ffbSend"
 
 # Chrome/Edge remote debugging (used by the launcher only).
 DEBUG_PORT = 9222
@@ -32,11 +33,9 @@ RELAY_POLL_TIMEOUT = 0.5
 HTTP_TIMEOUT = 1.0
 
 # Force feedback shaping.
-MAX_FORCE = 10_000
 FORCE_HOLD_WINDOW = 0.035      # hold the last force across gaps between game frames
 FORCE_REFRESH_INTERVAL = 0.15  # re-send a live force so DirectInput never drops it
 TICK_INTERVAL = 0.016          # actuator loop period
-SELF_TEST_FORCE = 4500         # right/left kick that confirms the wheel is wired up
 
 # Process orchestration.
 BRIDGE_STARTUP_DELAY = 1.5

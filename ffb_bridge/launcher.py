@@ -42,7 +42,7 @@ def main() -> int:
 
     shim_source = _read_shim(config.SHIM_SCRIPT)
 
-    print("[Launcher] Starting T150 DirectInput FFB Bridge...")
+    print("[Launcher] Starting DirectInput FFB Bridge...")
     bridge_process = subprocess.Popen([sys.executable, config.BRIDGE_SCRIPT])
     try:
         time.sleep(config.BRIDGE_STARTUP_DELAY)

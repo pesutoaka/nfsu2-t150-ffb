@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "NFSU2.xyz T150 FFB Bridge",
+  "name": "NFSU2.xyz FFB Bridge",
   "version": "1.0",
   "content_scripts": [
     {

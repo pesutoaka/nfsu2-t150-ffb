@@ -1,4 +1,8 @@
-"""DirectInput bridge: force samples in over HTTP, wheel motor out."""
+"""DirectInput bridge: force samples in over HTTP, wheel motor out.
+
+The composition root. It names no wheel model: the device layer picks one from
+the attached hardware and reports which profile it settled on.
+"""
 
 from __future__ import annotations
 
@@ -8,7 +12,7 @@ from . import config
 from .control import ForceActuator
 from .server import create_server
 from .state import ForceState
-from .wheel import ForceFeedbackWheel
+from .wheels import DirectInputForceFeedbackWheel
 
 
 def _announce_client() -> None:
@@ -17,7 +21,11 @@ def _announce_client() -> None:
 
 def main() -> None:
     state = ForceState()
-    wheel = ForceFeedbackWheel()
+    wheel = DirectInputForceFeedbackWheel()
+    print(
+        f"[Bridge] Wheel profile: {wheel.profile.display_name} "
+        f"(force range +/-{wheel.profile.max_force})"
+    )
     server = create_server(state, on_client=_announce_client)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f"[Bridge] Listening on http://{config.HOST}:{config.PORT} ...")

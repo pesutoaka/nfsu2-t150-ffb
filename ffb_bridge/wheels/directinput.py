@@ -1,13 +1,20 @@
-"""The T150's motor, driven through a single DirectInput8 constant-force effect."""
+"""A wheel driven through one DirectInput8 constant-force effect.
+
+Model-independent: the model supplies data (:mod:`.profile`), the choice of
+device comes from :mod:`.registry`, and the in-page shim decodes the model's
+HID reports. Every DirectInput call -- enumeration, data format, cooperative
+level, effect parameters -- stays inside this module.
+"""
 
 from __future__ import annotations
 
 import atexit
 import ctypes
-from ctypes import wintypes
 import time
+from ctypes import wintypes
 
-from . import config
+from . import registry
+from .profile import WheelProfile
 from .winapi import (
     DIDATAFORMAT,
     DICONSTANTFORCE,
@@ -52,19 +59,19 @@ from .winapi import (
     vtable_method,
 )
 
-PREFERRED_PRODUCT_NAMES = ("T150", "Thrustmaster")
 DATA_SIZE = 16
+SELF_TEST_PAUSE = 0.25
 
 
-class ForceFeedbackWheel:
-    """One attached force-feedback wheel and its live constant-force effect.
+class DirectInputForceFeedbackWheel:
+    """One attached wheel and its live constant-force effect.
 
-    ``set_force`` is the whole public surface used by the actuator loop; every
-    DirectInput detail (enumeration, data format, cooperative level, effect
-    parameters) stays inside this class.
+    ``set_force`` is the whole public surface used by the actuator loop; the
+    only model-specific values it reads arrive through :attr:`profile`.
     """
 
-    def __init__(self):
+    def __init__(self, profile: WheelProfile = None):
+        self._profile = profile
         self._window = HiddenWindow()
         self._dinput = ctypes.c_void_p()
         self._device = ctypes.c_void_p()
@@ -80,9 +87,15 @@ class ForceFeedbackWheel:
 
     # -- public surface ---------------------------------------------------
 
+    @property
+    def profile(self) -> WheelProfile:
+        """Model data in use; resolved from the attached device during open."""
+        return self._profile
+
     def set_force(self, magnitude: int) -> int:
-        """Apply a signed force in DirectInput units (``-10000..10000``)."""
-        self._constant_force.lMagnitude = max(-config.MAX_FORCE, min(config.MAX_FORCE, int(magnitude)))
+        """Apply a signed force in this wheel's DirectInput units."""
+        limit = self._profile.max_force
+        self._constant_force.lMagnitude = max(-limit, min(limit, int(magnitude)))
         flags = DIEP_TYPESPECIFICPARAMS | DIEP_DIRECTION | DIEP_START
         hr = self._set_parameters(self._effect, ctypes.byref(self._effect_params), flags)
         if hr < 0:
@@ -131,7 +144,7 @@ class ForceFeedbackWheel:
         )
 
     def _find_wheel(self) -> GUID:
-        """Enumerate force-feedback devices and return the preferred one."""
+        """Enumerate force-feedback devices, pick one and resolve its profile."""
         found = []
 
         def collect(instance_ptr, _context):
@@ -156,15 +169,12 @@ class ForceFeedbackWheel:
         )
         if not found:
             raise DirectInputError("No Force Feedback wheel found in DirectInput!")
-        return self._preferred(found)
 
-    @staticmethod
-    def _preferred(wheels):
-        """Prefer Thrustmaster hardware, otherwise take the first wheel found."""
-        for product_name, guid in wheels:
-            if any(name in product_name for name in PREFERRED_PRODUCT_NAMES):
-                return guid
-        return wheels[0][1]
+        product_name, guid = registry.choose(found)
+        if self._profile is None:
+            self._profile = registry.resolve(product_name)
+        print(f"[DirectInput] Driving {product_name} as '{self._profile.key}'")
+        return guid
 
     def _bind_device(self) -> None:
         object_format = (DIOBJECTDATAFORMAT * 1)(
@@ -246,9 +256,12 @@ class ForceFeedbackWheel:
 
     def _self_test(self) -> None:
         """Kick right, kick left, settle: proves the actuator is alive."""
-        print("[DirectInput] Actuator ready! Testing right/left pulse...")
-        self.set_force(config.SELF_TEST_FORCE)
-        time.sleep(0.25)
-        self.set_force(-config.SELF_TEST_FORCE)
-        time.sleep(0.25)
+        force = self._profile.self_test_force
+        if not force:
+            return
+        print(f"[DirectInput] {self._profile.display_name} ready! Testing right/left pulse...")
+        self.set_force(force)
+        time.sleep(SELF_TEST_PAUSE)
+        self.set_force(-force)
+        time.sleep(SELF_TEST_PAUSE)
         self.set_force(0)
