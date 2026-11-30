@@ -28,6 +28,7 @@ nfsu2-t150-ffb/
 ├── t150_ffb_bridge.py    # Entry point for the Windows DirectInput FFB server
 ├── bridge.js             # Virtual WebHID shim injected into the game
 ├── ffb_bridge/           # Implementation: app layer + wheels/ hardware layer
+├── tests/                # unittest + node:test suites (no wheel needed)
 └── README.md
 ```
 
@@ -63,6 +64,25 @@ Wheel support is data, not code branches. To support a new model:
 1. Add `ffb_bridge/wheels/<model>.py` with its `WheelProfile` (product-name hints, force range, self-test kick) next to `thrustmaster.py`, and list it in `registry.PROFILES` — earliest entry wins.
 2. Add its report layout to the `PROFILES` array at the top of `bridge.js` (USB ids, constant-force report, stop reports, effect slots).
 3. If it needs a DirectInput feature no wheel has needed yet (extra axes, a periodic effect), extend `wheels/directinput.py`; nothing else in the project refers to a specific model.
+
+### 🧪 Running the tests
+
+Neither suite needs a wheel, a browser or anything beyond the standard library:
+
+```bash
+python -m unittest discover -s tests -v -b   # profiles, selection, motor logic, endpoint, shim contract
+node --test "tests/*.test.js"              # the shim against a fake navigator.hid
+```
+
+Both suites also run before every commit through `githooks/pre-commit`. Git does not version hook wiring, so enable it once per clone:
+
+```bash
+git config core.hooksPath githooks
+```
+
+Use `git commit --no-verify` to skip the hook.
+
+The Python tests cover wheel-profile resolution and device selection, force clamping and the acquire retry, the self-test policy, the local HTTP endpoint, and that the Python profile agrees with the shim's copy. The Node tests evaluate `bridge.js` in a VM context and check device impersonation, report decoding, the deadzone, stop reports, effect-slot numbering and motor release. DirectInput itself still needs real hardware to exercise.
 
 ---
 

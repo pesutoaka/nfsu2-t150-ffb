@@ -1,0 +1,37 @@
+#!/bin/sh
+# Runs the test suites before every commit.
+#
+# Enable once per clone (this lives in git config, which is not versioned):
+#     git config core.hooksPath githooks
+#
+# Nothing here needs a wheel, a browser or a package install.
+
+set -u
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+status=0
+
+echo "[pre-commit] Python tests"
+if command -v python >/dev/null 2>&1; then
+    python -m unittest discover -s tests -b || status=1
+else
+    echo "[pre-commit] python not found on PATH; install Python to run these tests" >&2
+    status=1
+fi
+
+echo "[pre-commit] Shim tests"
+if command -v node >/dev/null 2>&1; then
+    if ! output=$(node --test "tests/*.test.js" 2>&1); then
+        printf '%s\n' "$output"
+        status=1
+    fi
+else
+    echo "[pre-commit] node not found on PATH; skipping the shim tests" >&2
+fi
+
+if [ "$status" -ne 0 ]; then
+    echo "[pre-commit] Tests failed, commit aborted. Use 'git commit --no-verify' to skip." >&2
+fi
+
+exit "$status"
