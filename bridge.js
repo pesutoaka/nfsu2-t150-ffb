@@ -1,6 +1,8 @@
 (function () {
     'use strict';
 
+    if (window.__ffbShim) return;
+
     // Tuning: edit these, then restart the launcher.
     const INVERT_FORCE = false; // Flip to true if the wheel pulls into turns instead of centering
     const FORCE_GAIN = 0.75;    // 0.75 = balanced strength (0.5 to 1.0)
@@ -12,19 +14,33 @@
     // One entry per wheel model: the USB device to impersonate and how to read
     // its force reports. The Python half of each profile lives in
     // ffb_bridge/wheels/<model>.py; add both halves to support a new wheel.
-    //   vendorId / productId  - USB ids; the product id is optional detail
-    //   maxForce              - DirectInput magnitude range
-    //   forceReport           - constant-force report id and signed 8-bit offset
-    //   stopReports           - "release the wheel" reports and stop subtypes
-    //   slots                 - effect slots the wheel acknowledges to the game
+    //   impersonate  - ids the page must see when the game only drives a sibling model
+    //   descriptor   - reports the virtual device declares to the page
+    //   forceReport  - legacy report 13 signed 8-bit constant force
+    //   effectReport - report 0x60 commands the current game build sends
+    //   stopReports  - "release the wheel" reports and stop subtypes
+    //   slots        - effect slots the wheel acknowledges to the game
     const PROFILES = [
         {
             id: 'thrustmaster-t150',
             displayName: 'Thrustmaster T150',
             vendorId: 0x044f,
             productId: 0xb677,
+            // 0xb677 is not in the game's Thrustmaster list; 0xb66d is a supported sibling
+            impersonate: { vendorId: 0x044f, productId: 0xb66d },
             maxForce: 10000,
+            descriptor: { outputReportId: 0x60, outputReportBytes: 63 },
             forceReport: { id: 13, offset: 2 },
+            effectReport: {
+                id: 0x60,
+                slotOffset: 1,
+                slot: 1,
+                commandOffset: 2,
+                valueOffset: 3,
+                setConstant: 10,
+                play: 137,
+                fullScale: 16383
+            },
             stopReports: [
                 { id: 81, offset: 1, subtypes: [0x03] },
                 { id: 82, offset: 0, subtypes: [0x03, 0x04] }
@@ -33,9 +49,18 @@
         }
     ];
 
+    const SETUP_PREFIXES = [
+        'nfsu2.wheel.',
+        'nfsu2.wheelbuttons.',
+        'nfsu2.wheelgears.',
+        'nfsu2.wheelff.',
+        'nfsu2.shifter.'
+    ];
+
     const S8_MAX = 127;
 
     let bridgeConnected = false;
+    const wrappers = new WeakMap();
 
     function announce(detail) {
         if (bridgeConnected) return;
@@ -75,14 +100,34 @@
         return best;
     }
 
-    /** Signed 8-bit wheel force -> DirectInput magnitude, or null when the report carries no force. */
+    function applyForce(profile, signed, fullScale) {
+        const deadzone = Math.round((DEADZONE_S8 / S8_MAX) * fullScale);
+        if (Math.abs(signed) <= deadzone) return 0;
+        const scaled = Math.round((signed / fullScale) * profile.maxForce * FORCE_GAIN);
+        const clamped = Math.max(-profile.maxForce, Math.min(profile.maxForce, scaled));
+        return INVERT_FORCE ? -clamped : clamped;
+    }
+
+    function readInt16(bytes, offset) {
+        const value = (bytes[offset] || 0) | ((bytes[offset + 1] || 0) << 8);
+        return value << 16 >> 16;
+    }
+
+    /** Signed wheel force -> DirectInput magnitude, or null when the report carries no force. */
     function toMagnitude(profile, reportId, bytes) {
         if (reportId === profile.forceReport.id) {
             const signed = (bytes[profile.forceReport.offset] || 0) << 24 >> 24;
-            if (Math.abs(signed) <= DEADZONE_S8) return 0;
-            const scaled = Math.round((signed / S8_MAX) * profile.maxForce * FORCE_GAIN);
-            const clamped = Math.max(-profile.maxForce, Math.min(profile.maxForce, scaled));
-            return INVERT_FORCE ? -clamped : clamped;
+            return applyForce(profile, signed, S8_MAX);
+        }
+        const effect = profile.effectReport;
+        if (effect && reportId === effect.id) {
+            if (bytes[effect.slotOffset] !== effect.slot) return null;
+            const command = bytes[effect.commandOffset];
+            if (command === effect.setConstant) {
+                return applyForce(profile, -readInt16(bytes, effect.valueOffset), effect.fullScale);
+            }
+            if (command === effect.play && bytes[effect.valueOffset] === 0) return 0;
+            return null;
         }
         const stop = profile.stopReports.find(function (report) { return report.id === reportId; });
         if (stop && stop.subtypes.indexOf(bytes[stop.offset]) !== -1) return 0;
@@ -95,17 +140,105 @@
             : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     }
 
+    function hex4(value) {
+        return ('000' + value.toString(16)).slice(-4);
+    }
+
+    function idKey(vendorId, productId) {
+        return hex4(vendorId) + ':' + hex4(productId);
+    }
+
+    /** The game keys wheel setup by the ids it sees, so carry the real wheel's setup over. */
+    function migrateSetup(profile) {
+        if (!profile.impersonate || typeof localStorage === 'undefined') return;
+        const from = idKey(profile.vendorId, profile.productId);
+        const to = idKey(profile.impersonate.vendorId, profile.impersonate.productId);
+        SETUP_PREFIXES.forEach(function (prefix) {
+            try {
+                const value = localStorage.getItem(prefix + from);
+                if (value !== null && localStorage.getItem(prefix + to) === null) {
+                    localStorage.setItem(prefix + to, value);
+                }
+            } catch (error) {}
+        });
+    }
+
+    function gamepadIdentity(id) {
+        if (typeof id !== 'string') return null;
+        const pair = /Vendor:\s*([0-9a-f]{1,4})\s*Product:\s*([0-9a-f]{1,4})/i.exec(id)
+            || /^([0-9a-f]{1,4})-([0-9a-f]{1,4})-/i.exec(id);
+        if (!pair) return null;
+        return { vendorId: parseInt(pair[1], 16), productId: parseInt(pair[2], 16) };
+    }
+
+    /** The game stores the wheel id from the gamepad, so it must match the virtual HID ids. */
+    function rewriteGamepadId(id) {
+        const identity = gamepadIdentity(id);
+        if (!identity) return id;
+        const profile = PROFILES.find(function (candidate) {
+            return candidate.impersonate
+                && candidate.vendorId === identity.vendorId
+                && candidate.productId === identity.productId;
+        });
+        if (!profile) return id;
+        const product = hex4(profile.impersonate.productId);
+        if (/Vendor:/i.test(id)) {
+            return id.replace(/(Product:\s*)[0-9a-f]{1,4}/i, '$1' + product);
+        }
+        return id.replace(/^([0-9a-f]{1,4})-[0-9a-f]{1,4}-/i, '$1-' + product + '-');
+    }
+
+    function patchGamepads() {
+        if (!navigator.getGamepads) return;
+        const original = navigator.getGamepads.bind(navigator);
+        const proxies = new WeakMap();
+        navigator.getGamepads = function () {
+            const pads = original();
+            if (!pads) return pads;
+            return Array.prototype.map.call(pads, function (pad) {
+                if (!pad) return pad;
+                const id = rewriteGamepadId(pad.id);
+                if (id === pad.id) return pad;
+                let proxy = proxies.get(pad);
+                if (!proxy) {
+                    proxy = new Proxy(pad, {
+                        get: function (target, key) { return key === 'id' ? id : target[key]; }
+                    });
+                    proxies.set(pad, proxy);
+                }
+                return proxy;
+            });
+        };
+    }
+
+    function virtualCollections(profile) {
+        const descriptor = profile.descriptor;
+        if (!descriptor) return null;
+        return [{
+            usagePage: 1,
+            usage: 4,
+            inputReports: [],
+            outputReports: [{
+                reportId: descriptor.outputReportId,
+                items: [{ reportSize: 8, reportCount: descriptor.outputReportBytes }]
+            }],
+            featureReports: [],
+            children: []
+        }];
+    }
+
     function wrapVirtualDevice(profile, device) {
         let nextSlot = 1;
         let lastMagnitude = 0;
         const listeners = new Map();
+        const exposed = profile.impersonate || profile;
 
         return {
             opened: false,
-            vendorId: device.vendorId,
-            productId: device.productId,
+            vendorId: exposed.vendorId,
+            productId: exposed.productId,
             productName: device.productName,
-            collections: device.collections,
+            collections: virtualCollections(profile) || device.collections,
             open: async function () {
                 this.opened = true;
                 nextSlot = 1;
@@ -152,12 +285,42 @@
         if (!devices || devices.length === 0) return devices;
         for (let i = 0; i < devices.length; i++) {
             const profile = selectProfile(devices[i]);
-            if (profile) return [wrapVirtualDevice(profile, devices[i])];
+            if (profile) {
+                let wrapper = wrappers.get(devices[i]);
+                if (!wrapper) {
+                    wrapper = wrapVirtualDevice(profile, devices[i]);
+                    wrappers.set(devices[i], wrapper);
+                }
+                return [wrapper];
+            }
         }
         return devices;
     }
 
+    /** The game's wheel filter names the impersonated ids; the picker needs the real ones. */
+    function translateRequest(options) {
+        if (!options || !Array.isArray(options.filters)) return options;
+        const filters = options.filters.map(function (filter) {
+            const profile = PROFILES.find(function (candidate) {
+                const exposed = candidate.impersonate || candidate;
+                return filter.vendorId === exposed.vendorId && filter.productId === exposed.productId;
+            });
+            if (!profile) return filter;
+            return Object.assign({}, filter, {
+                vendorId: profile.vendorId,
+                productId: profile.productId
+            });
+        });
+        return Object.assign({}, options, { filters: filters });
+    }
+
     sendBridge({ cmd: 'force', mag: 0 });
+    patchGamepads();
+
+    PROFILES.forEach(function (profile) {
+        if (!profile.impersonate) return;
+        migrateSetup(profile);
+    });
 
     if (navigator && navigator.hid) {
         const hid = navigator.hid;
@@ -168,7 +331,9 @@
             return virtualize(await originalGetDevices());
         };
         hid.requestDevice = async function (options) {
-            return virtualize(await originalRequestDevice(options));
+            return virtualize(await originalRequestDevice(translateRequest(options)));
         };
     }
+
+    window.__ffbShim = true;
 })();

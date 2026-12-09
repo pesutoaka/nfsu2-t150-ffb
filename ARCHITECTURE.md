@@ -14,6 +14,7 @@ Read this before changing a module boundary, adding a wheel model, or teaching t
 | Registry | `wheels/registry.py`: the ordered profile tuple plus the rules for resolving a product name and choosing a device. |
 | Twin halves | One model is described twice, as a Python `WheelProfile` and as a `PROFILES` entry in `bridge.js`. Neither half works alone. |
 | Shim | `bridge.js`, injected into the page. Impersonates the wheel's HID device toward the game, decodes the game's force reports toward Python. |
+| Game identity | The vendor/product pair the shim shows the page. It may be a supported sibling of the attached wheel, never the Python device choice. |
 | Binding | The CDP name `__ffbSend` the shim calls. The relay forwards each call to the bridge. |
 | Relay | `cdp.ForceRelay`: one loopback HTTP POST per binding call. |
 | Force sample | Signed integer the game asks for, in the active profile's DirectInput units. |
@@ -53,6 +54,8 @@ Numbered so a reviewer can cite them. Each one is checkable by reading the impor
 10. Twin halves must agree: a profile's `key`, product hints, force range and self test match the shim's entry for the same model. `tests/test_wheel_profiles.py::ShimContractTest` enforces the parts it can read from `bridge.js`.
 11. The bridge process does not import `websockets`. Only the launcher path needs it, so playing without the launcher still works if the package is missing.
 12. `DirectInputForceFeedbackWheel.close()` is idempotent and stops the effect before releasing interfaces, because the wheel stays where it was left otherwise.
+13. The shim may show the page a sibling product id the game's driver list accepts, but it must expose the same pair through the HID device and the gamepad id, because the game looks one up by the other. The mapping lives in the profile's `impersonate` field. The setup keys the game stored under the real pair move to the exposed pair, or the player loses the calibration.
+14. The launcher owns the debug port. It refuses to start when something already answers there, and it checks the shim marker after navigation. A page that did not run the shim is reported as a failure, never continued silently.
 
 ## Why it is shaped this way
 
@@ -72,7 +75,9 @@ Numbered so a reviewer can cite them. Each one is checkable by reading the impor
 | Add or change an HTTP field | `server.py` for parsing, `bridge.js` for sending, `tests/test_force_endpoint.py`. |
 | Change how the game window opens | `browser.py` (arguments), `launcher.py` (ordering). |
 | Change how the shim reads reports | `bridge.js` decoding only, with a `PROFILES` entry to carry the layout. |
-| Change what the page is told about the device | `bridge.js` impersonation, plus the shim contract test. |
+| The game changes its force protocol | `bridge.js` `PROFILES` and decoding, `tests/bridge_shim.test.js`; the Python force range only changes if the game's scale does. |
+| Change what the page is told about the device | `bridge.js` impersonation and setup migration, plus the shim contract test. |
+| Change how the shim reaches the page | `cdp.py` injection and marker check, `launcher.py` port check. |
 
 ## Adding a wheel: order of work
 
@@ -90,7 +95,7 @@ An unknown wheel already works through `DEFAULT_PROFILE`, so a half-finished pro
 | :--- | :--- |
 | `tests/test_wheel_profiles.py` | Name resolution, registry preference, unknown-wheel fallback, clamping, acquire retry, self test policy, twin-half agreement. |
 | `tests/test_force_endpoint.py` | Payload parsing, malformed and unknown payloads, CORS preflight, GET, first-contact callback. |
-| `tests/bridge_shim.test.js` | Device impersonation, report decoding, deadzone, stop reports, effect-slot numbering, motor release, profile matching. |
+| `tests/bridge_shim.test.js` | Device impersonation, game identity, declared reports, report decoding, deadzone, stop reports, effect-slot numbering, motor release, profile matching. |
 
 DirectInput itself, meaning enumeration, cooperative level and effect creation against real hardware, is outside every suite. Any change there is verified by hand with a wheel attached.
 

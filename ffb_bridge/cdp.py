@@ -33,13 +33,36 @@ class CDPSession:
             if data.get("id") == message_id:
                 return data
 
-    async def install_shim(self, source: str) -> None:
-        """Expose the binding, inject the shim and open the game."""
+    async def shim_active(self) -> bool:
+        """True when the injected script set its marker in the page."""
+        reply = await self.call("Runtime.evaluate", {
+            "expression": "window.__ffbShim === true",
+            "returnByValue": True,
+        })
+        remote = reply.get("result", {}).get("result", {})
+        return remote.get("value") is True
+
+    async def wait_for_shim(self, timeout: float = config.SHIM_VERIFY_TIMEOUT) -> bool:
+        """Poll for the shim marker; the page may take a moment to start."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if await self.shim_active():
+                return True
+            await asyncio.sleep(config.SHIM_VERIFY_POLL)
+        return False
+
+    async def install_shim(self, source: str) -> bool:
+        """Expose the binding, inject the shim and open the game; True when it ran."""
         await self.call("Page.enable")
         await self.call("Runtime.enable")
         await self.call("Runtime.addBinding", {"name": config.BINDING_NAME})
         await self.call("Page.addScriptToEvaluateOnNewDocument", {"source": source})
         await self.call("Page.navigate", {"url": config.GAME_URL})
+        if await self.wait_for_shim():
+            return True
+        print("[Launcher] WARNING: the shim did not run at page start; injecting it into the running page.")
+        await self.call("Runtime.evaluate", {"expression": source})
+        return await self.wait_for_shim()
 
 
 class ForceRelay:
@@ -66,6 +89,18 @@ class ForceRelay:
             self._connection.close()
             self._connection = None
             return False
+
+
+def port_open(host: str = None, port: int = None) -> bool:
+    """True when something already answers on the debug port."""
+    address = config.HOST if host is None else host
+    number = config.DEBUG_PORT if port is None else port
+    url = f"http://{address}:{number}/json/version"
+    try:
+        with urllib.request.urlopen(url, timeout=config.HTTP_TIMEOUT):
+            return True
+    except OSError:
+        return False
 
 
 def _read_page_target():
@@ -115,7 +150,11 @@ async def relay(shim_source: str, browser_process) -> None:
 
     force_relay = ForceRelay()
     async with websockets.connect(target) as websocket:
-        await CDPSession(websocket).install_shim(shim_source)
+        active = await CDPSession(websocket).install_shim(shim_source)
+        if active:
+            print("[Launcher] FFB shim active in the game page.")
+        else:
+            print("[Launcher] ERROR: the FFB shim is not running in the game page; force feedback will stay off.")
         print(f"[Launcher] Direct CDP IPC bridge active -> Navigating to {config.GAME_URL}")
         while browser_process.poll() is None:
             try:

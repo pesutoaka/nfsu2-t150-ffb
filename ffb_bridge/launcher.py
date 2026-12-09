@@ -40,6 +40,13 @@ def main() -> int:
         print("Error: Could not find Google Chrome or Microsoft Edge.")
         return 1
 
+    if cdp.port_open():
+        print(
+            f"Error: {config.HOST}:{config.DEBUG_PORT} is already in use. "
+            "Close the other Chrome window or debugger, then start again."
+        )
+        return 1
+
     shim_source = _read_shim(config.SHIM_SCRIPT)
 
     print("[Launcher] Starting DirectInput FFB Bridge...")

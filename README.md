@@ -8,12 +8,13 @@ Get real, working **Force Feedback (FFB)** on your **Thrustmaster T150** racing 
 
 When you plug a Thrustmaster T150 into a Windows PC, two things stop `nfsu2.xyz` from moving your wheel's motor:
 
-1. **Index Mismatch:** The T150 numbers its force feedback memory slots starting at `0`, while the game expects them to start at `1`, so the game gives up on FFB immediately.
-2. **Windows Driver Lock:** Windows' Thrustmaster driver blocks web browsers (WebHID) from talking directly to the wheel's motor, and mutes DirectInput if Chrome opens the USB device directly.
+1. **Model List:** The game's built-in force feedback only drives a fixed list of wheel ids. The T150 (`044f:b677`) is not on that list, so the page never starts its motor.
+2. **Protocol Change:** The current game build talks to Thrustmaster wheels through output report `0x60`, not the older report `13`. A shim that only knows report `13` sees no force at all.
+3. **Windows Driver Lock:** Windows' Thrustmaster driver blocks web browsers (WebHID) from talking directly to the wheel's motor, and mutes DirectInput if Chrome opens the USB device directly.
 
 **How this project fixes it automatically:**
 * **`launch_nfsu2_ffb.py` (PWA Launcher):** Opens `nfsu2.xyz` in a standalone desktop app window and injects `bridge.js` over a direct Chrome DevTools IPC channel, so no browser extensions or Chrome security settings tweaks are needed.
-* **`bridge.js` (Virtual WebHID Shim):** Tricks `nfsu2.xyz` into talking to a *virtual* T150 so Chrome never locks the real USB device, then streams steering forces straight to Python.
+* **`bridge.js` (Virtual WebHID Shim):** Presents the T150 as a supported Thrustmaster sibling, declares the `0x60` force report and translates it into forces for Python, so Chrome never locks the real USB device.
 * **`t150_ffb_bridge.py` (Windows DirectInput Server):** Receives those forces and sends them to your T150 through Windows' official DirectInput driver.
 
 ---
@@ -29,6 +30,8 @@ nfsu2-t150-ffb/
 ├── bridge.js             # Virtual WebHID shim injected into the game
 ├── ffb_bridge/           # Implementation: app layer + wheels/ hardware layer
 ├── tests/                # unittest + node:test suites (no wheel needed)
+├── tools/cdp_debug.py    # Script the running game page over Chrome DevTools
+├── DEBUGGING.md          # Debug session tool and chrome-devtools-mcp setup
 └── README.md
 ```
 
@@ -84,6 +87,18 @@ Use `git commit --no-verify` to skip the hook.
 
 The Python tests cover wheel-profile resolution and device selection, force clamping and the acquire retry, the self-test policy, the local HTTP endpoint, and that the Python profile agrees with the shim's copy. The Node tests evaluate `bridge.js` in a VM context and check device impersonation, report decoding, the deadzone, stop reports, effect-slot numbering and motor release. DirectInput itself still needs real hardware to exercise.
 
+### 🔍 Debugging the game runtime
+
+The launcher already opens Chrome with a debug port, so an agent can inspect the live page. Start the game, then attach from another terminal:
+
+```bash
+python tools/cdp_debug.py start
+python tools/cdp_debug.py doctor
+python tools/cdp_debug.py console -s 20 -f "[ff]"
+```
+
+`tools/cdp_debug.py` can also evaluate JavaScript, list HID devices and gamepads, take screenshots and open an interactive console. `DEBUGGING.md` documents every command, the force-injection recipes, and the `.mcp.json` setup for Google's chrome-devtools-mcp server.
+
 ---
 
 ## 📋 What You Need Before Starting
@@ -112,7 +127,8 @@ The Python tests cover wheel-profile resolution and device selection, force clam
    python launch_nfsu2_ffb.py
    ```
 2. **Confirmation Kick:** Your T150 will quickly jerk **right** and then **left** to confirm DirectInput is working, and `nfsu2.xyz` will open in a clean borderless app window.
-3. **First-Time Only: Connect Your Wheel:** On your very first launch, open **Controls → Controller** on the `nfsu2.xyz` menu, select **B677** in the popup, and click **Connect**. *(The launcher saves a dedicated `.browser_profile` folder, so it will remember your wheel automatically on every future run!)*
+3. **First-Time Only: Connect Your Wheel:** Open **Controls** on the `nfsu2.xyz` menu, set the wheel up, and click **Turn on** under **Force feedback**. If Chrome asks which device to use, pick the **Thrustmaster T150** and allow it. *(The launcher saves a dedicated `.browser_profile` folder, so it will remember your wheel automatically on every future run!)*
+   The terminal must print `[Launcher] FFB shim active in the game page.` before you play; without that line the game sees the real `044f:b677` and its own drivers refuse the T150. A wheel already set up under the old id is copied to the shim's id automatically.
 4. Jump into Free Roam or a race and start driving!
 5. When you close the game window, the launcher automatically shuts down the FFB server and releases your wheel cleanly.
 
@@ -137,6 +153,7 @@ const DEADZONE_S8 = 3;      // Ignores tiny jitter when driving in a straight li
 | Problem | Fix |
 | :--- | :--- |
 | **Wheel doesn't do the right/left test kick on startup** | Make sure the switch on the T150 base is set to **PS3**, close the Windows `joy.cpl` Properties window if it's open, and replug the USB cable. |
-| **Game opens, but there is no force feedback while driving** | Click **Controls → Controller** on the `nfsu2.xyz` menu and make sure **B677** is selected and connected. Check the terminal window to verify `[Bridge] Chrome connected!` appeared. |
+| **Game opens, but there is no force feedback while driving** | Check the terminal printed `[Launcher] FFB shim active in the game page.`. If it printed `ERROR`, the shim is not in the page. If it printed the shim line, open **Controls** and confirm the wheel picked in Chrome's prompt and **Force feedback** is on. For the game's own reason, run `python tools/cdp_debug.py console -s 20 -f "[ff]"`: a working wheel logs `Thrustmaster: report 0x60`, while `HID PID` and `the wheel did not take force feedback` mean the shim was not active. |
+| **`Error: 127.0.0.1:9222 is already in use`** | Another Chrome window or debugger owns the launcher's debug port. Close it, or close the extra Chrome completely, then run the launcher again. |
 | **Wheel pulls *into* turns instead of pushing back to center** | Open `bridge.js` and change `const INVERT_FORCE = false;` to `true`, then restart the launcher. |
 | **Terminal freezes and stops updating forces** | Avoid clicking inside the PowerShell/Command Prompt text area; Windows Terminal pauses Python whenever text is highlighted. Click the terminal window and press `Esc` or `Enter` to unpause it. |
