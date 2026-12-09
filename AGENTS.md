@@ -6,6 +6,8 @@ Writing rules for agents that edit this repo. They apply to code, comments, docs
 
 `ARCHITECTURE.md` holds the layer map, the numbered invariants, the change map and the wheel seam contract. Read it before moving a module boundary, adding a wheel model or changing `bridge.js`.
 
+`DEBUGGING.md` documents the CDP session tool (`tools/cdp_debug.py`) and the chrome-devtools-mcp alternative. Start one at the beginning of a session when the work needs the live game's runtime.
+
 ## Characters
 
 - Stay inside plain ASCII: `-`, `->`, `"`, `'`, `...`, `*`.
