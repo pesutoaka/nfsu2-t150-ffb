@@ -105,7 +105,7 @@
         if (Math.abs(signed) <= deadzone) return 0;
         const scaled = Math.round((signed / fullScale) * profile.maxForce * FORCE_GAIN);
         const clamped = Math.max(-profile.maxForce, Math.min(profile.maxForce, scaled));
-        return INVERT_FORCE ? -clamped : clamped;
+        return INVERT_FORCE ? clamped : -clamped;
     }
 
     function readInt16(bytes, offset) {

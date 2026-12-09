@@ -22,7 +22,7 @@ const T150_ID = 'Thrustmaster T150 (STANDARD GAMEPAD Vendor: 044f Product: b677)
 
 /** Force the legacy shim would send for a signed 8-bit report value. */
 function scaled(signed) {
-    return Math.round((signed / 127) * 10000 * 0.75);
+    return -Math.round((signed / 127) * 10000 * 0.75);
 }
 
 /** Report 0x60, command 10: constant force, little-endian signed 16-bit value. */
@@ -269,9 +269,9 @@ test('decodes the 0x60 constant force report in both directions', async function
     await wheel.sendReport(0x60, constantForce(-164));
 
     assert.deepEqual(shim.calls, [
-        { cmd: 'force', mag: 7500 },
         { cmd: 'force', mag: -7500 },
-        { cmd: 'force', mag: 3750 },
+        { cmd: 'force', mag: 7500 },
+        { cmd: 'force', mag: -3750 },
         { cmd: 'force', mag: 0 }
     ]);
 });
@@ -297,7 +297,7 @@ test('ignores the game start sequence and applies the first play', async functio
     await wheel.sendReport(0x60, constantForce(-16383));
     await wheel.sendReport(0x60, new Uint8Array([0, 1, 137, 1]));
 
-    assert.deepEqual(shim.calls, [{ cmd: 'force', mag: 7500 }]);
+    assert.deepEqual(shim.calls, [{ cmd: 'force', mag: -7500 }]);
 });
 
 test('releases the wheel when the game stops the effect', async function () {
