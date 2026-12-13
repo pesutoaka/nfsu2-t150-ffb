@@ -128,19 +128,20 @@ def save_session(target, pid=None):
 
 
 async def start(args):
+    game = config.GAMES[args.game]
     launched = None
     if not debug_port_open():
         if not args.launch:
             print(
                 f"Nothing is listening on {config.HOST}:{config.DEBUG_PORT}. "
-                "Start launch_nfsu2_ffb.py or pass --launch."
+                "Start a launcher or pass --launch."
             )
             return 1
         browser_path = browser.find_browser()
         if browser_path is None:
             print("Could not find Google Chrome or Microsoft Edge.")
             return 1
-        command = browser.app_command(browser_path, args.profile, config.DEBUG_PORT)
+        command = browser.app_command(browser_path, args.profile or game.profile_dir, config.DEBUG_PORT)
         command[1] = "--app=about:blank"
         launched = subprocess.Popen(command)
         target = wait_for_page(args.timeout)
@@ -162,7 +163,7 @@ async def start(args):
             await client.call("Page.addScriptToEvaluateOnNewDocument", {"source": source})
             await client.evaluate(source)
         if launched or args.navigate:
-            await client.call("Page.navigate", {"url": config.GAME_URL})
+            await client.call("Page.navigate", {"url": game.url})
             if args.wait:
                 await asyncio.sleep(args.wait)
             target = page_target() or target
@@ -339,7 +340,8 @@ def build_parser():
 
     start_parser = commands.add_parser("start", help="attach to the debug port, optionally launching Chrome")
     start_parser.add_argument("--launch", action="store_true", help="start Chrome when the port is closed")
-    start_parser.add_argument("--profile", default=config.PROFILE_DIR, help="Chrome profile directory")
+    start_parser.add_argument("--game", default=config.DEFAULT_GAME, choices=sorted(config.GAMES), help="game to open")
+    start_parser.add_argument("--profile", default=None, help="Chrome profile directory (default: the game's)")
     start_parser.add_argument("--shim", action="store_true", help="inject bridge.js before navigating")
     start_parser.add_argument("--navigate", action="store_true", help="open the game URL")
     start_parser.add_argument("--wait", type=float, default=0.0, help="seconds to wait after navigating")

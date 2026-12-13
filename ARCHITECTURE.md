@@ -27,7 +27,7 @@ Read this before changing a module boundary, adding a wheel model, or teaching t
 Each level may import the levels below it, never above.
 
 ```text
-entry scripts: t150_ffb_bridge.py, launch_nfsu2_ffb.py
+entry scripts: t150_ffb_bridge.py, launch_nfsu2_ffb.py, launch_nfsmw_ffb.py
   bridge    -> control, server, state, wheels.directinput
   launcher  -> browser, cdp
   cdp       -> config (and websockets)
@@ -50,12 +50,13 @@ Numbered so a reviewer can cite them. Each one is checkable by reading the impor
 6. Force policy lives in `state.ForceState`, and `control.ForceActuator` is the only writer to the wheel. HTTP handlers record samples; they never touch the device.
 7. The binding name has one definition per half: `config.BINDING_NAME` and `BINDING_NAME` in `bridge.js`. They must stay equal.
 8. The bridge binds `127.0.0.1` only, and the shim posts to the same loopback URL. Nothing listens on a public interface.
-9. The two entry script names (`t150_ffb_bridge.py`, `launch_nfsu2_ffb.py`, `Launch_NFSU2.bat`) are the product boundary. Their names stay; everything behind them is free to move.
+9. The entry script names (`t150_ffb_bridge.py`, `launch_nfsu2_ffb.py`, `Launch_NFSU2.bat`, `launch_nfsmw_ffb.py`, `Launch_NFSMW.bat`) are the product boundary. Their names stay; everything behind them is free to move.
 10. Twin halves must agree: a profile's `key`, product hints, force range and self test match the shim's entry for the same model. `tests/test_wheel_profiles.py::ShimContractTest` enforces the parts it can read from `bridge.js`.
 11. The bridge process does not import `websockets`. Only the launcher path needs it, so playing without the launcher still works if the package is missing.
 12. `DirectInputForceFeedbackWheel.close()` is idempotent and stops the effect before releasing interfaces, because the wheel stays where it was left otherwise.
 13. The shim may show the page a sibling product id the game's driver list accepts, but it must expose the same pair through the HID device and the gamepad id, because the game looks one up by the other. The mapping lives in the profile's `impersonate` field. The setup keys the game stored under the real pair move to the exposed pair, or the player loses the calibration.
 14. The launcher owns the debug port. It refuses to start when something already answers there, and it checks the shim marker after navigation. A page that did not run the shim is reported as a failure, never continued silently.
+15. A launcher names its game and nothing else: `config.GAMES` holds each page's URL and Chrome profile, and the bridge itself is game-agnostic, because the shim only needs a page to run in.
 
 ## Why it is shaped this way
 

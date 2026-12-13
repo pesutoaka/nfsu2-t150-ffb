@@ -31,7 +31,7 @@ To let the tool start its own debug Chrome, with the shim injected, run:
 python tools/cdp_debug.py start --launch --shim --navigate
 ```
 
-The bridge must already be running for the shim to reach the wheel; start
+`start --game nfsmw` uses the Most Wanted URL and profile instead of the default. The bridge must already be running for the shim to reach the wheel; start
 `python t150_ffb_bridge.py` in another terminal first. The tool writes the
 target to `.freebuff/cdp_session.json`, which git ignores.
 

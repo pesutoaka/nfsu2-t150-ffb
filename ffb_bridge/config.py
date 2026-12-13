@@ -8,14 +8,35 @@ new wheel is supported.
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 BRIDGE_SCRIPT = os.path.join(BASE_DIR, "t150_ffb_bridge.py")
 SHIM_SCRIPT = os.path.join(BASE_DIR, "bridge.js")
-PROFILE_DIR = os.path.join(BASE_DIR, ".browser_profile")
+
+
+@dataclass(frozen=True)
+class Game:
+    """One playable page: the URL the shim runs on, and the Chrome profile it keeps."""
+
+    key: str
+    url: str
+    profile_dir: str
+
 
 GAME_URL = "https://nfsu2.xyz"
+GAME_URL_MW = "https://nfsrevived.com/mw/"
+
+PROFILE_DIR = os.path.join(BASE_DIR, ".browser_profile")
+PROFILE_DIR_MW = os.path.join(BASE_DIR, ".browser_profile_mw")
+
+# One Chrome profile per game, so each site's wheel permission is granted once.
+GAMES = {
+    "nfsu2": Game("nfsu2", GAME_URL, PROFILE_DIR),
+    "nfsmw": Game("nfsmw", GAME_URL_MW, PROFILE_DIR_MW),
+}
+DEFAULT_GAME = "nfsu2"
 
 # The bridge listens here; the CDP relay and bridge.js both post force samples.
 HOST = "127.0.0.1"

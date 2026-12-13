@@ -1,4 +1,4 @@
-"""Starts the bridge, opens the game window and relays its force calls."""
+"""Starts the bridge, opens a game window and relays its force calls."""
 
 from __future__ import annotations
 
@@ -28,7 +28,12 @@ def _shutdown(process: subprocess.Popen) -> None:
         process.wait()
 
 
-def main() -> int:
+def main(game: str = config.DEFAULT_GAME) -> int:
+    entry = config.GAMES.get(game)
+    if entry is None:
+        print(f"Error: unknown game '{game}'. Choose one of: {', '.join(sorted(config.GAMES))}.")
+        return 1
+
     required = (config.BRIDGE_SCRIPT, config.SHIM_SCRIPT)
     missing = [os.path.basename(path) for path in required if not os.path.exists(path)]
     if missing:
@@ -49,14 +54,14 @@ def main() -> int:
 
     shim_source = _read_shim(config.SHIM_SCRIPT)
 
-    print("[Launcher] Starting DirectInput FFB Bridge...")
+    print(f"[Launcher] Starting DirectInput FFB Bridge for {entry.url}...")
     bridge_process = subprocess.Popen([sys.executable, config.BRIDGE_SCRIPT])
     try:
         time.sleep(config.BRIDGE_STARTUP_DELAY)
         print("[Launcher] Opening standalone PWA window...")
-        window_process = subprocess.Popen(browser.app_command(browser_path))
+        window_process = subprocess.Popen(browser.app_command(browser_path, entry.profile_dir))
         try:
-            asyncio.run(cdp.relay(shim_source, window_process))
+            asyncio.run(cdp.relay(shim_source, window_process, entry.url))
             window_process.wait()
         except KeyboardInterrupt:
             pass

@@ -9,4 +9,4 @@ import sys
 from ffb_bridge.launcher import main
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main("nfsu2"))

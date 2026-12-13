@@ -25,7 +25,8 @@ Make sure all files are in the same folder:
 
 ```text
 nfsu2-t150-ffb/
-├── launch_nfsu2_ffb.py   # Run this to start the FFB bridge + game window
+├── launch_nfsu2_ffb.py   # Run this to start the FFB bridge + nfsu2.xyz window
+├── launch_nfsmw_ffb.py   # Same bridge, for nfsrevived.com/mw/
 ├── t150_ffb_bridge.py    # Entry point for the Windows DirectInput FFB server
 ├── bridge.js             # Virtual WebHID shim injected into the game
 ├── ffb_bridge/           # Implementation: app layer + wheels/ hardware layer
@@ -131,6 +132,10 @@ python tools/cdp_debug.py console -s 20 -f "[ff]"
    The terminal must print `[Launcher] FFB shim active in the game page.` before you play; without that line the game sees the real `044f:b677` and its own drivers refuse the T150. A wheel already set up under the old id is copied to the shim's id automatically.
 4. Jump into Free Roam or a race and start driving!
 5. When you close the game window, the launcher automatically shuts down the FFB server and releases your wheel cleanly.
+
+### Step 3: Another site
+
+`launch_nfsmw_ffb.py` opens `https://nfsrevived.com/mw/` (NFS Most Wanted) with the same bridge and shim. Run `python launch_nfsmw_ffb.py` or double-click `Launch_NFSMW.bat`. It keeps its own `.browser_profile_mw` folder, so Chrome asks once for the wheel on that site. Add another site by adding an entry to `config.GAMES` and a small entry script that calls `launcher.main("<key>")`.
 
 ---
 

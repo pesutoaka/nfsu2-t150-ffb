@@ -51,13 +51,13 @@ class CDPSession:
             await asyncio.sleep(config.SHIM_VERIFY_POLL)
         return False
 
-    async def install_shim(self, source: str) -> bool:
+    async def install_shim(self, source: str, url: str = config.GAME_URL) -> bool:
         """Expose the binding, inject the shim and open the game; True when it ran."""
         await self.call("Page.enable")
         await self.call("Runtime.enable")
         await self.call("Runtime.addBinding", {"name": config.BINDING_NAME})
         await self.call("Page.addScriptToEvaluateOnNewDocument", {"source": source})
-        await self.call("Page.navigate", {"url": config.GAME_URL})
+        await self.call("Page.navigate", {"url": url})
         if await self.wait_for_shim():
             return True
         print("[Launcher] WARNING: the shim did not run at page start; injecting it into the running page.")
@@ -141,8 +141,8 @@ def _relay_event(raw: str, relay: ForceRelay) -> None:
     relay.send(params.get("payload", "{}").encode("utf-8"))
 
 
-async def relay(shim_source: str, browser_process) -> None:
-    """Inject the shim into the game and relay its calls until the window closes."""
+async def relay(shim_source: str, browser_process, url: str = config.GAME_URL) -> None:
+    """Inject the shim into the game at ``url`` and relay its calls until the window closes."""
     target = await _wait_for_page()
     if target is None:
         print(f"[Launcher] ERROR: Could not connect to browser debug port {config.DEBUG_PORT}.")
@@ -150,12 +150,12 @@ async def relay(shim_source: str, browser_process) -> None:
 
     force_relay = ForceRelay()
     async with websockets.connect(target) as websocket:
-        active = await CDPSession(websocket).install_shim(shim_source)
+        active = await CDPSession(websocket).install_shim(shim_source, url)
         if active:
             print("[Launcher] FFB shim active in the game page.")
         else:
             print("[Launcher] ERROR: the FFB shim is not running in the game page; force feedback will stay off.")
-        print(f"[Launcher] Direct CDP IPC bridge active -> Navigating to {config.GAME_URL}")
+        print(f"[Launcher] Direct CDP IPC bridge active -> Navigating to {url}")
         while browser_process.poll() is None:
             try:
                 raw = await asyncio.wait_for(websocket.recv(), timeout=config.RELAY_POLL_TIMEOUT)
