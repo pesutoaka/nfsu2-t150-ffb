@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import config
+from . import config, ports
 
 
 class _CorsHandler(BaseHTTPRequestHandler):
@@ -66,8 +66,15 @@ def build_handler(state, on_client=None):
 
 
 def create_server(state, host: str = None, port: int = None, on_client=None):
-    """Build the HTTP server; ``host``/``port`` default to the shared config."""
+    """Build the HTTP server, climbing to the next free port when one is busy."""
     handler = build_handler(state, on_client)
     bind_host = config.HOST if host is None else host
     bind_port = config.PORT if port is None else port
-    return ThreadingHTTPServer((bind_host, bind_port), handler)
+    tries = config.PORT_TRIES if config.AUTO_PORT else 1
+    last_error = None
+    for candidate in ports.candidates(bind_port, tries):
+        try:
+            return ThreadingHTTPServer((bind_host, candidate), handler)
+        except OSError as error:
+            last_error = error
+    raise last_error

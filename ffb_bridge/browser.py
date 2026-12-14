@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 
 from . import config
@@ -17,7 +18,12 @@ WINDOWS_BROWSER_PATHS = (
 
 def find_browser():
     """Return the first usable Chrome/Edge executable, or ``None``."""
-    candidates = [shutil.which("chrome"), shutil.which("msedge"), *WINDOWS_BROWSER_PATHS]
+    candidates = [
+        config.BROWSER,
+        shutil.which("chrome"),
+        shutil.which("msedge"),
+        *WINDOWS_BROWSER_PATHS,
+    ]
     for path in candidates:
         if path and os.path.exists(path):
             return path
@@ -33,4 +39,5 @@ def app_command(browser_path: str, profile_dir: str = None, debug_port: int = No
         f"--remote-debugging-port={debug_port if debug_port is not None else config.DEBUG_PORT}",
         "--remote-allow-origins=*",
         "--no-first-run",
+        *shlex.split(config.BROWSER_ARGS),
     ]

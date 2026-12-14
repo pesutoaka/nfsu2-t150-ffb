@@ -42,7 +42,8 @@ Each file owns one job, so a change in one area does not ripple through the othe
 
 | Module | Responsibility |
 | :--- | :--- |
-| `ffb_bridge/config.py` | Paths, host/port, CDP binding name and timings (no wheel data) |
+| `ffb_bridge/config.py` | Paths, host/port, CDP binding name and timings (no wheel data), read from `.env` |
+| `ffb_bridge/ports.py` | Port candidates, the free-port probe and the `.ffb_port` file |
 | `ffb_bridge/state.py` | Thread-safe "what force did the page last ask for" |
 | `ffb_bridge/control.py` | The loop that pushes state to the wheel and keeps it alive |
 | `ffb_bridge/server.py` | The local HTTP endpoint the shim/relay posts to |
@@ -87,6 +88,26 @@ git config core.hooksPath githooks
 Use `git commit --no-verify` to skip the hook.
 
 The Python tests cover wheel-profile resolution and device selection, force clamping and the acquire retry, the self-test policy, the local HTTP endpoint, and that the Python profile agrees with the shim's copy. The Node tests evaluate `bridge.js` in a VM context and check device impersonation, report decoding, the deadzone, stop reports, effect-slot numbering and motor release. DirectInput itself still needs real hardware to exercise.
+
+### Configure it with `.env`
+
+Copy `.env.example` to `.env` and edit. The shell environment wins over `.env`, so one run can differ: `FFB_PORT=9000 python launch_nfsu2_ffb.py`.
+
+| Setting | Default | Meaning |
+| :--- | :--- | :--- |
+| `FFB_HOST` | `127.0.0.1` | Loopback address the bridge binds. |
+| `FFB_PORT` | `8765` | First port the bridge tries. |
+| `FFB_AUTO_PORT` | `1` | Take the next free port when `FFB_PORT` is busy. |
+| `FFB_PORT_TRIES` | `20` | How many ports above `FFB_PORT` to try. |
+| `FFB_FORCE_PATH` | `/ffb` | Path the shim posts to. |
+| `FFB_DEBUG_PORT` | `9222` | Chrome remote debugging port. |
+| `FFB_GAME_URL_NFSU2`, `FFB_GAME_URL_NFSMW` | the two game pages | Site each launcher opens. |
+| `FFB_DEFAULT_GAME` | `nfsu2` | Game used when none is named. |
+| `FFB_BROWSER` | empty | Full path to `chrome.exe` or `msedge.exe`. Empty means search. |
+| `FFB_BROWSER_ARGS` | empty | Extra browser flags, space separated. |
+| `FFB_FORCE_HOLD_WINDOW`, `FFB_FORCE_REFRESH_INTERVAL`, `FFB_TICK_INTERVAL` | `0.035`, `0.15`, `0.016` | Force timing, in seconds. |
+
+A busy bridge port no longer stops a session. The bridge climbs to the next free port, writes it to `.ffb_port`, and the launcher points the injected shim at that port. Force strength, inversion and the deadzone stay at the top of `bridge.js`, because the page needs those values.
 
 ### 🔍 Debugging the game runtime
 

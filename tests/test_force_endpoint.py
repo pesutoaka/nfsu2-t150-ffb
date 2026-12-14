@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import socket
 import threading
 import time
 import unittest
@@ -85,6 +86,21 @@ class ForceEndpointTest(unittest.TestCase):
 
         self.assertEqual(status, 200)
         self.assertEqual(body, b"OK")
+
+
+@unittest.skipUnless(config.AUTO_PORT, "auto port is off in .env")
+class BusyPortTest(unittest.TestCase):
+    def test_a_busy_port_moves_the_server_to_the_next_one(self):
+        blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        blocker.bind((config.HOST, 0))
+        blocker.listen(1)
+        busy = blocker.getsockname()[1]
+        self.addCleanup(blocker.close)
+
+        server = create_server(ForceState(), port=busy)
+        self.addCleanup(server.server_close)
+
+        self.assertNotEqual(server.server_address[1], busy)
 
 
 if __name__ == "__main__":

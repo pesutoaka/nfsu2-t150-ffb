@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import threading
 
-from . import config
+from . import config, ports
 from .control import ForceActuator
 from .server import create_server
 from .state import ForceState
@@ -27,8 +27,12 @@ def main() -> None:
         f"(force range +/-{wheel.profile.max_force})"
     )
     server = create_server(state, on_client=_announce_client)
+    port = server.server_address[1]
+    ports.write_port(config.PORT_FILE, port)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    print(f"[Bridge] Listening on http://{config.HOST}:{config.PORT} ...")
+    if port != config.PORT:
+        print(f"[Bridge] Port {config.PORT} is busy; using {port} instead.")
+    print(f"[Bridge] Listening on http://{config.HOST}:{port} ...")
 
     actuator = ForceActuator(wheel, state)
     try:
@@ -39,3 +43,4 @@ def main() -> None:
         actuator.stop()
         wheel.close()
         server.shutdown()
+        ports.clear_port(config.PORT_FILE)

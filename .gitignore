@@ -2,3 +2,5 @@
 __pycache__/
 *.pyc
 .freebuff/
+.env
+.ffb_port

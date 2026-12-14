@@ -20,6 +20,7 @@ Read this before changing a module boundary, adding a wheel model, or teaching t
 | Force sample | Signed integer the game asks for, in the active profile's DirectInput units. |
 | Actuator | `control.ForceActuator`: the loop that turns samples into motor writes. The only writer to the wheel. |
 | Composition root | `bridge.main` and `launcher.main`: the only places that construct and wire collaborators. |
+| Port file | `.ffb_port`: the port the bridge bound. The bridge writes it, the launcher reads it, and the shim gets that port. |
 | Seam | The wheel contract: an object with `pump()`, `set_force(magnitude)`, `close()` and a `profile`. |
 
 ## Dependency rule
@@ -28,12 +29,13 @@ Each level may import the levels below it, never above.
 
 ```text
 entry scripts: t150_ffb_bridge.py, launch_nfsu2_ffb.py, launch_nfsmw_ffb.py
-  bridge    -> control, server, state, wheels.directinput
-  launcher  -> browser, cdp
+  bridge    -> control, server, state, ports, wheels.directinput
+  launcher  -> browser, cdp, ports
+  server    -> config, ports
   cdp       -> config (and websockets)
   wheels.directinput -> wheels.registry, wheels.profile, wheels.winapi
   wheels.registry    -> wheels.thrustmaster, wheels.profile
-  config, wheels.winapi: leaves
+  config, ports, wheels.winapi: leaves
 ```
 
 `ffb_bridge/__init__.py` and `ffb_bridge/wheels/__init__.py` stay import-free so importing data never drags in ctypes.
@@ -49,7 +51,7 @@ Numbered so a reviewer can cite them. Each one is checkable by reading the impor
 5. ctypes, COM and DirectInput stay in `wheels/winapi.py` and `wheels/directinput.py`. Nothing else calls `ctypes.windll`.
 6. Force policy lives in `state.ForceState`, and `control.ForceActuator` is the only writer to the wheel. HTTP handlers record samples; they never touch the device.
 7. The binding name has one definition per half: `config.BINDING_NAME` and `BINDING_NAME` in `bridge.js`. They must stay equal.
-8. The bridge binds `127.0.0.1` only, and the shim posts to the same loopback URL. Nothing listens on a public interface.
+8. The bridge binds `127.0.0.1` only, and the shim posts to the same loopback URL. Nothing listens on a public interface. A busy port is not an error: the bridge climbs to the next free port, publishes it in `.ffb_port`, and the launcher rewrites `BRIDGE_URL` in the injected shim to match.
 9. The entry script names (`t150_ffb_bridge.py`, `launch_nfsu2_ffb.py`, `Launch_NFSU2.bat`, `launch_nfsmw_ffb.py`, `Launch_NFSMW.bat`) are the product boundary. Their names stay; everything behind them is free to move.
 10. Twin halves must agree: a profile's `key`, product hints, force range and self test match the shim's entry for the same model. `tests/test_wheel_profiles.py::ShimContractTest` enforces the parts it can read from `bridge.js`.
 11. The bridge process does not import `websockets`. Only the launcher path needs it, so playing without the launcher still works if the package is missing.
@@ -75,6 +77,7 @@ Numbered so a reviewer can cite them. Each one is checkable by reading the impor
 | Change how force feels (hold, refresh, tick) | `config.py` timings, `state.py` policy, `control.py` loop. |
 | Add or change an HTTP field | `server.py` for parsing, `bridge.js` for sending, `tests/test_force_endpoint.py`. |
 | Change how the game window opens | `browser.py` (arguments), `launcher.py` (ordering). |
+| Change a port, URL, tuning default or its name | `.env.example` (documented default), `config.py` (the reader), the setting table in `README.md`. |
 | Change how the shim reads reports | `bridge.js` decoding only, with a `PROFILES` entry to carry the layout. |
 | The game changes its force protocol | `bridge.js` `PROFILES` and decoding, `tests/bridge_shim.test.js`; the Python force range only changes if the game's scale does. |
 | Change what the page is told about the device | `bridge.js` impersonation and setup migration, plus the shim contract test. |

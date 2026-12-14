@@ -122,7 +122,8 @@ class ShimContractTest(unittest.TestCase):
         self.assertIn(f"'{config.BINDING_NAME}'", self.shim)
 
     def test_bridge_url_matches_the_shim(self):
-        self.assertIn(f"http://{config.HOST}:{config.PORT}{config.FORCE_PATH}", self.shim)
+        self.assertIn(f"const BRIDGE_URL = 'http://{config.HOST}:", self.shim)
+        self.assertIn(f"{config.FORCE_PATH}';", self.shim)
 
     def test_profile_key_matches_the_shim(self):
         self.assertIn(f"id: '{T150.key}'", self.shim)

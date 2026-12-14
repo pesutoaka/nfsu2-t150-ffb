@@ -141,14 +141,14 @@ def _relay_event(raw: str, relay: ForceRelay) -> None:
     relay.send(params.get("payload", "{}").encode("utf-8"))
 
 
-async def relay(shim_source: str, browser_process, url: str = config.GAME_URL) -> None:
+async def relay(shim_source: str, browser_process, url: str = config.GAME_URL, port: int = None) -> None:
     """Inject the shim into the game at ``url`` and relay its calls until the window closes."""
     target = await _wait_for_page()
     if target is None:
         print(f"[Launcher] ERROR: Could not connect to browser debug port {config.DEBUG_PORT}.")
         return
 
-    force_relay = ForceRelay()
+    force_relay = ForceRelay(port=config.PORT if port is None else port)
     async with websockets.connect(target) as websocket:
         active = await CDPSession(websocket).install_shim(shim_source, url)
         if active:
