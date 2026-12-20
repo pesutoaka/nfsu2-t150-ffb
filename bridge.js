@@ -39,7 +39,14 @@
                 valueOffset: 3,
                 setConstant: 10,
                 play: 137,
-                fullScale: 16383
+                fullScale: 16383,
+                periodic: {
+                    set: 14,
+                    slots: { 2: 'square', 3: 'sine' },
+                    valueOffset: 4,
+                    periodOffset: 10,
+                    fullScale: 32764
+                }
             },
             stopReports: [
                 { id: 81, offset: 1, subtypes: [0x03] },
@@ -54,6 +61,7 @@
         'nfsu2.wheelbuttons.',
         'nfsu2.wheelgears.',
         'nfsu2.wheelff.',
+        'nfsu2.wheelffroad.',
         'nfsu2.shifter.'
     ];
 
@@ -113,6 +121,16 @@
         return value << 16 >> 16;
     }
 
+    function readUint16(bytes, offset) {
+        return (bytes[offset] || 0) | ((bytes[offset + 1] || 0) << 8);
+    }
+
+    /** Unsigned 0..fullScale wave magnitude -> DirectInput magnitude, or 0. */
+    function applyWave(profile, unsigned, fullScale) {
+        const scaled = Math.round((unsigned / fullScale) * profile.maxForce * FORCE_GAIN);
+        return Math.max(0, Math.min(profile.maxForce, scaled));
+    }
+
     /** Signed wheel force -> DirectInput magnitude, or null when the report carries no force. */
     function toMagnitude(profile, reportId, bytes) {
         if (reportId === profile.forceReport.id) {
@@ -132,6 +150,33 @@
         const stop = profile.stopReports.find(function (report) { return report.id === reportId; });
         if (stop && stop.subtypes.indexOf(bytes[stop.offset]) !== -1) return 0;
         return null;
+    }
+
+    /** Wave in a report: undefined when not a periodic command, null to stop, else the wave. */
+    function toWave(profile, reportId, bytes) {
+        const effect = profile.effectReport;
+        const periodic = effect && effect.periodic;
+        if (!periodic || reportId !== effect.id) return undefined;
+        const shape = periodic.slots[bytes[effect.slotOffset]];
+        if (!shape) return undefined;
+        const command = bytes[effect.commandOffset];
+        if (command === periodic.set) {
+            const unsigned = readUint16(bytes, periodic.valueOffset);
+            if (unsigned === 0) return null;
+            return {
+                mag: applyWave(profile, unsigned, periodic.fullScale),
+                period: Math.max(1, readUint16(bytes, periodic.periodOffset)),
+                shape: shape
+            };
+        }
+        if (command === effect.play && bytes[effect.valueOffset] === 0) return null;
+        return undefined;
+    }
+
+    function sameWave(a, b) {
+        if (a === b) return true;
+        if (!a || !b) return false;
+        return a.mag === b.mag && a.period === b.period && a.shape === b.shape;
     }
 
     function asBytes(data) {
@@ -229,7 +274,8 @@
 
     function wrapVirtualDevice(profile, device) {
         let nextSlot = 1;
-        let lastMagnitude = 0;
+        let force = 0;
+        let wave = null;
         const listeners = new Map();
         const exposed = profile.impersonate || profile;
 
@@ -246,6 +292,8 @@
             },
             close: async function () {
                 this.opened = false;
+                force = 0;
+                wave = null;
                 sendBridge({ cmd: 'force', mag: 0 });
             },
             forget: async function () {
@@ -272,10 +320,22 @@
                 return new DataView(buffer.buffer);
             },
             sendReport: async function (reportId, data) {
-                const magnitude = toMagnitude(profile, reportId, asBytes(data));
-                if (magnitude === null || magnitude === lastMagnitude) return;
-                lastMagnitude = magnitude;
-                sendBridge({ cmd: 'force', mag: magnitude });
+                const bytes = asBytes(data);
+                let changed = false;
+                const magnitude = toMagnitude(profile, reportId, bytes);
+                if (magnitude !== null && magnitude !== force) {
+                    force = magnitude;
+                    changed = true;
+                }
+                const nextWave = toWave(profile, reportId, bytes);
+                if (nextWave !== undefined && !sameWave(nextWave, wave)) {
+                    wave = nextWave;
+                    changed = true;
+                }
+                if (!changed) return;
+                const payload = { cmd: 'force', mag: force };
+                if (wave) payload.wave = wave;
+                sendBridge(payload);
             }
         };
     }

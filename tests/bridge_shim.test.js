@@ -30,6 +30,28 @@ function constantForce(value) {
     return new Uint8Array([0, 1, 10, value & 255, (value >> 8) & 255]);
 }
 
+/** Report 0x60, command 14: periodic magnitude, offset 0, period in ms. */
+function periodicForce(slot, value, periodMs) {
+    return new Uint8Array([
+        0, slot, 14, 15,
+        value & 255, (value >> 8) & 255,
+        0, 0, 0, 0,
+        periodMs & 255, (periodMs >> 8) & 255
+    ]);
+}
+
+/** Report 0x60, command 107: startup effect setup for a periodic slot. */
+function periodicSetup(slot, type) {
+    return new Uint8Array([
+        0, slot, 107,
+        0, 0, 0, 0, 0, 0, 50, 0,
+        0, 128,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        type,
+        79, 255, 255, 0, 0, 0, 0, 0, 255, 255
+    ]);
+}
+
 function wheelPad(id) {
     return {
         index: 0,
@@ -115,12 +137,14 @@ test('copies the wheel setup saved under the real ids to the virtual ids', funct
         'nfsu2.wheel.044f:b677': '{"steer":0}',
         'nfsu2.wheelbuttons.044f:b677': '{"shiftUp":1}',
         'nfsu2.wheelff.044f:b677': '50',
+        'nfsu2.wheelffroad.044f:b677': '40',
         'nfsu2.shifter.044f:b677': '{"kind":"none"}'
     });
 
     assert.equal(shim.store['nfsu2.wheel.044f:b66d'], '{"steer":0}');
     assert.equal(shim.store['nfsu2.wheelbuttons.044f:b66d'], '{"shiftUp":1}');
     assert.equal(shim.store['nfsu2.wheelff.044f:b66d'], '50');
+    assert.equal(shim.store['nfsu2.wheelffroad.044f:b66d'], '40');
     assert.equal(shim.store['nfsu2.shifter.044f:b66d'], '{"kind":"none"}');
     assert.equal(shim.store['nfsu2.wheel.044f:b677'], '{"steer":0}');
 });
@@ -286,6 +310,7 @@ test('ignores the game start sequence and applies the first play', async functio
         [0, 1, 106, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 79, 255, 255, 0, 0, 0, 0, 0, 255, 255],
         [0, 2, 100, 1, 0, 0, 0], [0, 3, 100, 1, 0, 0, 0],
         [0, 4, 100, 1, 0, 0, 0], [0, 5, 100, 1, 0, 0, 0],
+        periodicSetup(2, 1), periodicSetup(3, 3),
         [3, 8, 0, 0, 0, 0, 0], [19, 11, 0, 0, 0, 0, 0], [35, 12, 0, 0, 0, 0, 255],
         [0, 1, 137, 0], [0, 2, 137, 0], [0, 3, 137, 0], [0, 4, 137, 0], [0, 5, 137, 0]
     ];
@@ -320,6 +345,75 @@ test('ignores effect start and non-constant effects', async function () {
     await wheel.sendReport(0x60, new Uint8Array([0, 4, 100, 1, 2]));
 
     assert.equal(shim.calls.length, before);
+});
+
+test('decodes the sine wave on periodic slot 3', async function () {
+    const shim = loadShim();
+    const wheel = await shim.openWheel();
+    shim.calls.length = 0;
+
+    await wheel.sendReport(0x60, periodicForce(3, 32764, 50));
+
+    assert.deepEqual(shim.calls, [
+        { cmd: 'force', mag: 0, wave: { mag: 7500, period: 50, shape: 'sine' } }
+    ]);
+});
+
+test('decodes the square wave on periodic slot 2', async function () {
+    const shim = loadShim();
+    const wheel = await shim.openWheel();
+    shim.calls.length = 0;
+
+    await wheel.sendReport(0x60, periodicForce(2, 8191, 25));
+
+    assert.deepEqual(shim.calls, [
+        { cmd: 'force', mag: 0, wave: { mag: 1875, period: 25, shape: 'square' } }
+    ]);
+});
+
+test('keeps the wave beside the constant force and clears it on stop', async function () {
+    const shim = loadShim();
+    const wheel = await shim.openWheel();
+    shim.calls.length = 0;
+
+    await wheel.sendReport(0x60, constantForce(-16383));
+    await wheel.sendReport(0x60, periodicForce(3, 32764, 50));
+    await wheel.sendReport(0x60, constantForce(-8192));
+    await wheel.sendReport(0x60, new Uint8Array([0, 3, 137, 1]));
+    await wheel.sendReport(0x60, new Uint8Array([0, 3, 137, 0]));
+
+    assert.deepEqual(shim.calls, [
+        { cmd: 'force', mag: -7500 },
+        { cmd: 'force', mag: -7500, wave: { mag: 7500, period: 50, shape: 'sine' } },
+        { cmd: 'force', mag: -3750, wave: { mag: 7500, period: 50, shape: 'sine' } },
+        { cmd: 'force', mag: -3750 }
+    ]);
+});
+
+test('drops a repeated wave and ignores periodic setup reports', async function () {
+    const shim = loadShim();
+    const wheel = await shim.openWheel();
+    shim.calls.length = 0;
+
+    await wheel.sendReport(0x60, periodicSetup(2, 1));
+    await wheel.sendReport(0x60, periodicSetup(3, 3));
+    await wheel.sendReport(0x60, periodicForce(3, 16382, 50));
+    await wheel.sendReport(0x60, periodicForce(3, 16382, 50));
+
+    assert.deepEqual(shim.calls, [
+        { cmd: 'force', mag: 0, wave: { mag: 3750, period: 50, shape: 'sine' } }
+    ]);
+});
+
+test('releases the wave when the page closes the device', async function () {
+    const shim = loadShim();
+    const wheel = await shim.openWheel();
+
+    await wheel.sendReport(0x60, periodicForce(3, 32764, 50));
+    shim.calls.length = 0;
+    await wheel.close();
+
+    assert.deepEqual(shim.calls, [{ cmd: 'force', mag: 0 }]);
 });
 
 test('drops repeated samples', async function () {

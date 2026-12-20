@@ -1,6 +1,6 @@
 # Architecture
 
-Force feedback for `nfsu2.xyz`: the page's shim says what the wheel should do, Python drives one DirectInput constant-force effect to do it.
+Force feedback for `nfsu2.xyz`: the page's shim says what the wheel should do, Python drives the wheel's DirectInput constant-force and periodic effects to do it.
 
 Read this before changing a module boundary, adding a wheel model, or teaching the shim new behaviour.
 
@@ -18,10 +18,11 @@ Read this before changing a module boundary, adding a wheel model, or teaching t
 | Binding | The CDP name `__ffbSend` the shim calls. The relay forwards each call to the bridge. |
 | Relay | `cdp.ForceRelay`: one loopback HTTP POST per binding call. |
 | Force sample | Signed integer the game asks for, in the active profile's DirectInput units. |
+| Wave sample | Periodic vibration the game asks for: DirectInput magnitude, period in ms and waveform. |
 | Actuator | `control.ForceActuator`: the loop that turns samples into motor writes. The only writer to the wheel. |
 | Composition root | `bridge.main` and `launcher.main`: the only places that construct and wire collaborators. |
 | Port file | `.ffb_port`: the port the bridge bound. The bridge writes it, the launcher reads it, and the shim gets that port. |
-| Seam | The wheel contract: an object with `pump()`, `set_force(magnitude)`, `close()` and a `profile`. |
+| Seam | The wheel contract: an object with `pump()`, `set_force(magnitude)`, `set_wave(magnitude, period_ms, shape)`, `close()` and a `profile`. |
 
 ## Dependency rule
 
@@ -31,7 +32,7 @@ Each level may import the levels below it, never above.
 entry scripts: t150_ffb_bridge.py, launch_nfsu2_ffb.py, launch_nfsmw_ffb.py
   bridge    -> control, server, state, ports, wheels.directinput
   launcher  -> browser, cdp, ports
-  server    -> config, ports
+  server    -> config, state, ports
   cdp       -> config (and websockets)
   wheels.directinput -> wheels.registry, wheels.profile, wheels.winapi
   wheels.registry    -> wheels.thrustmaster, wheels.profile
@@ -66,7 +67,7 @@ Numbered so a reviewer can cite them. Each one is checkable by reading the impor
 - **Two halves, one model.** HID reports and motor control are different problems on different sides of the boundary: JavaScript owns what the page sees, Python owns what Windows does. The seam is data because only data can be checked across languages.
 - **Force samples cross as HTTP on loopback.** It keeps the bridge process independent of Chrome, so a browser crash or reload cannot take the motor loop down with it.
 - **The state object holds samples, the actuator polls.** Threads never share globals: HTTP threads submit, one loop reads `target()`, and the hold window smooths gaps between game frames.
-- **The device class reads only its profile.** `set_force` clamps to `profile.max_force`, so the same code drives a different wheel once a profile exists.
+- **The device class reads only its profile.** `set_force` and `set_wave` clamp to `profile.max_force`, so the same code drives a different wheel once a profile exists.
 
 ## Where a change belongs
 
@@ -97,9 +98,9 @@ An unknown wheel already works through `DEFAULT_PROFILE`, so a half-finished pro
 
 | Suite | Covers |
 | :--- | :--- |
-| `tests/test_wheel_profiles.py` | Name resolution, registry preference, unknown-wheel fallback, clamping, acquire retry, self test policy, twin-half agreement. |
-| `tests/test_force_endpoint.py` | Payload parsing, malformed and unknown payloads, CORS preflight, GET, first-contact callback. |
-| `tests/bridge_shim.test.js` | Device impersonation, game identity, declared reports, report decoding, deadzone, stop reports, effect-slot numbering, motor release, profile matching. |
+| `tests/test_wheel_profiles.py` | Name resolution, registry preference, unknown-wheel fallback, clamping, acquire retry, wave policy, self test policy, twin-half agreement. |
+| `tests/test_force_endpoint.py` | Payload parsing, wave parsing, malformed and unknown payloads, CORS preflight, GET, first-contact callback. |
+| `tests/bridge_shim.test.js` | Device impersonation, game identity, declared reports, constant and periodic report decoding, deadzone, stop reports, effect-slot numbering, motor release, profile matching. |
 
 DirectInput itself, meaning enumeration, cooperative level and effect creation against real hardware, is outside every suite. Any change there is verified by hand with a wheel attached.
 

@@ -76,6 +76,21 @@ python tools/cdp_debug.py eval "navigator.hid.getDevices().then(d => d[0].sendRe
 python tools/cdp_debug.py eval "navigator.hid.getDevices().then(d => d[0].sendReport(0x60, new Uint8Array([0,1,137,0])))"
 ```
 
+**Send a road vibration by hand.** Slot 3 is the sine wave, slot 2 the square
+wave. Command 14 sets magnitude (unsigned 16-bit, 0..32764) and period (ms):
+
+```bash
+python tools/cdp_debug.py eval "navigator.hid.getDevices().then(d => d[0].sendReport(0x60, new Uint8Array([0,3,14,15,255,127,0,0,0,0,50,0])))"
+python tools/cdp_debug.py eval "navigator.hid.getDevices().then(d => d[0].sendReport(0x60, new Uint8Array([0,3,137,1])))"
+```
+
+`255,127` is 32767, almost full wave magnitude, with a 50 ms period. The sine
+slot maps to `sine`, the square slot to `square`. Stop it with:
+
+```bash
+python tools/cdp_debug.py eval "navigator.hid.getDevices().then(d => d[0].sendReport(0x60, new Uint8Array([0,3,137,0])))"
+```
+
 ## Chrome DevTools MCP
 
 Agents with MCP support can use Google's `chrome-devtools-mcp` against the same

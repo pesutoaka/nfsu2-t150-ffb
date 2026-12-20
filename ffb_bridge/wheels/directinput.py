@@ -1,4 +1,4 @@
-"""A wheel driven through one DirectInput8 constant-force effect.
+"""A wheel driven through DirectInput effects: one constant force and one periodic wave.
 
 Model-independent: the model supplies data (:mod:`.profile`), the choice of
 device comes from :mod:`.registry`, and the in-page shim decodes the model's
@@ -19,6 +19,7 @@ from .winapi import (
     DIDATAFORMAT,
     DICONSTANTFORCE,
     DIEFFECT,
+    DIPERIODIC,
     DIOBJECTDATAFORMAT,
     DIDEVICEINSTANCEW,
     DIEDFL_ATTACHEDONLY,
@@ -40,6 +41,11 @@ from .winapi import (
     FORCE_DIRECTION,
     GUID,
     GUID_ConstantForce,
+    GUID_SawtoothDown,
+    GUID_SawtoothUp,
+    GUID_Sine,
+    GUID_Square,
+    GUID_Triangle,
     GUID_XAxis,
     HiddenWindow,
     INFINITE,
@@ -62,12 +68,21 @@ from .winapi import (
 DATA_SIZE = 16
 SELF_TEST_PAUSE = 0.25
 
+WAVEFORMS = {
+    "square": GUID_Square,
+    "sine": GUID_Sine,
+    "triangle": GUID_Triangle,
+    "sawup": GUID_SawtoothUp,
+    "sawdown": GUID_SawtoothDown,
+}
+
 
 class DirectInputForceFeedbackWheel:
-    """One attached wheel and its live constant-force effect.
+    """One attached wheel and its live constant-force and periodic effects.
 
-    ``set_force`` is the whole public surface used by the actuator loop; the
-    only model-specific values it reads arrive through :attr:`profile`.
+    ``set_force`` and ``set_wave`` are the whole public surface used by the
+    actuator loop; the only model-specific values they read arrive through
+    :attr:`profile`.
     """
 
     def __init__(self, profile: WheelProfile = None):
@@ -81,6 +96,10 @@ class DirectInputForceFeedbackWheel:
         self._axes = (wintypes.DWORD * 1)(0)
         self._direction = (wintypes.LONG * 1)(FORCE_DIRECTION)
         self._effect_params = DIEFFECT()
+        self._wave_effect = ctypes.c_void_p()
+        self._wave_shape = None
+        self._periodic = DIPERIODIC(0, 0, 0, 0)
+        self._wave_params = DIEFFECT()
 
         self._open()
         atexit.register(self.close)
@@ -105,16 +124,47 @@ class DirectInputForceFeedbackWheel:
             hr = self._set_parameters(self._effect, ctypes.byref(self._effect_params), flags)
         return hr
 
+    def set_wave(self, magnitude: int = 0, period_ms: int = 0, shape: str = None) -> int:
+        """Apply a periodic wave in DirectInput units and ms; zero stops it."""
+        if magnitude <= 0 or period_ms <= 0 or shape not in WAVEFORMS:
+            return self._silence_wave()
+        limit = self._profile.max_force
+        self._periodic.dwMagnitude = max(0, min(limit, int(magnitude)))
+        self._periodic.lOffset = 0
+        self._periodic.dwPhase = 0
+        self._periodic.dwPeriod = max(1, int(period_ms)) * 1000
+        try:
+            self._ensure_wave_effect(shape)
+        except DirectInputError as error:
+            print(f"[DirectInput] Periodic effect unavailable: {error}")
+            return -1
+        flags = DIEP_TYPESPECIFICPARAMS | DIEP_START
+        hr = self._wave_set_parameters(
+            self._wave_effect, ctypes.byref(self._wave_params), flags
+        )
+        if hr < 0:
+            self._acquire(self._device)
+            hr = self._wave_set_parameters(
+                self._wave_effect, ctypes.byref(self._wave_params), flags
+            )
+        return hr
+
+    def _silence_wave(self) -> int:
+        if not self._wave_effect:
+            return 0
+        return self._wave_stop(self._wave_effect)
+
     def pump(self) -> None:
         """Dispatch pending window messages so effect updates are applied."""
         self._window.pump()
 
     def close(self) -> None:
-        """Stop the effect and release every COM interface. Safe to call twice."""
+        """Stop both effects and release every COM interface. Safe to call twice."""
         if self._effect:
             self._stop_effect(self._effect)
             self._release_effect(self._effect)
             self._effect = ctypes.c_void_p()
+        self._drop_wave_effect()
         if self._device:
             self._unacquire(self._device)
             self._release_device(self._device)
@@ -209,6 +259,38 @@ class DirectInputForceFeedbackWheel:
         self._unacquire = vtable_method(self._device, VTBL_UNACQUIRE, ctypes.c_long)
         check_hresult(self._acquire(self._device), "Acquire")
 
+    def _new_effect(self, guid: GUID, params: DIEFFECT) -> ctypes.c_void_p:
+        create_effect = vtable_method(
+            self._device, VTBL_CREATE_EFFECT, ctypes.c_long,
+            ctypes.POINTER(GUID), ctypes.POINTER(DIEFFECT),
+            ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p,
+        )
+        effect = ctypes.c_void_p()
+        check_hresult(
+            create_effect(
+                self._device,
+                ctypes.byref(guid),
+                ctypes.byref(params),
+                ctypes.byref(effect),
+                None,
+            ),
+            "CreateEffect",
+        )
+        return effect
+
+    def _bind_effect(self, effect):
+        return (
+            vtable_method(
+                effect, VTBL_EFFECT_SET_PARAMETERS, ctypes.c_long,
+                ctypes.POINTER(DIEFFECT), wintypes.DWORD,
+            ),
+            vtable_method(
+                effect, VTBL_EFFECT_START, ctypes.c_long, wintypes.DWORD, wintypes.DWORD
+            ),
+            vtable_method(effect, VTBL_EFFECT_STOP, ctypes.c_long),
+            vtable_method(effect, VTBL_RELEASE, wintypes.ULONG),
+        )
+
     def _create_effect(self) -> None:
         self._effect_params = DIEFFECT(
             dwSize=ctypes.sizeof(DIEFFECT),
@@ -224,35 +306,54 @@ class DirectInputForceFeedbackWheel:
                 ctypes.byref(self._constant_force), ctypes.c_void_p
             ),
         )
-        create_effect = vtable_method(
-            self._device, VTBL_CREATE_EFFECT, ctypes.c_long,
-            ctypes.POINTER(GUID), ctypes.POINTER(DIEFFECT),
-            ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p,
-        )
-        check_hresult(
-            create_effect(
-                self._device,
-                ctypes.byref(GUID_ConstantForce),
-                ctypes.byref(self._effect_params),
-                ctypes.byref(self._effect),
-                None,
-            ),
-            "CreateEffect",
-        )
-
-        self._set_parameters = vtable_method(
-            self._effect, VTBL_EFFECT_SET_PARAMETERS, ctypes.c_long,
-            ctypes.POINTER(DIEFFECT), wintypes.DWORD,
-        )
-        self._start_effect = vtable_method(
-            self._effect, VTBL_EFFECT_START, ctypes.c_long, wintypes.DWORD, wintypes.DWORD
-        )
-        self._stop_effect = vtable_method(self._effect, VTBL_EFFECT_STOP, ctypes.c_long)
-        self._release_effect = vtable_method(self._effect, VTBL_RELEASE, wintypes.ULONG)
+        self._effect = self._new_effect(GUID_ConstantForce, self._effect_params)
+        (
+            self._set_parameters,
+            self._start_effect,
+            self._stop_effect,
+            self._release_effect,
+        ) = self._bind_effect(self._effect)
         self._release_device = vtable_method(self._device, VTBL_RELEASE, wintypes.ULONG)
         self._release_direct_input = vtable_method(self._dinput, VTBL_RELEASE, wintypes.ULONG)
 
         self._start_effect(self._effect, 1, 0)
+
+    def _ensure_wave_effect(self, shape: str) -> None:
+        if self._wave_effect and self._wave_shape == shape:
+            return
+        self._drop_wave_effect()
+        if shape not in WAVEFORMS:
+            raise DirectInputError(f"Unknown periodic waveform: {shape}")
+        self._wave_params = DIEFFECT(
+            dwSize=ctypes.sizeof(DIEFFECT),
+            dwFlags=DIEFF_CARTESIAN | DIEFF_OBJECTOFFSETS,
+            dwDuration=INFINITE,
+            dwGain=DIGAIN_FULL,
+            dwTriggerButton=DITRIGGER_NONE,
+            cAxes=1,
+            rgdwAxes=self._axes,
+            rglDirection=self._direction,
+            cbTypeSpecificParams=ctypes.sizeof(DIPERIODIC),
+            lpvTypeSpecificParams=ctypes.cast(
+                ctypes.byref(self._periodic), ctypes.c_void_p
+            ),
+        )
+        self._wave_effect = self._new_effect(WAVEFORMS[shape], self._wave_params)
+        (
+            self._wave_set_parameters,
+            self._wave_start,
+            self._wave_stop,
+            self._wave_release,
+        ) = self._bind_effect(self._wave_effect)
+        self._wave_shape = shape
+
+    def _drop_wave_effect(self) -> None:
+        if not self._wave_effect:
+            return
+        self._wave_stop(self._wave_effect)
+        self._wave_release(self._wave_effect)
+        self._wave_effect = ctypes.c_void_p()
+        self._wave_shape = None
 
     def _self_test(self) -> None:
         """Kick right, kick left, settle: proves the actuator is alive."""

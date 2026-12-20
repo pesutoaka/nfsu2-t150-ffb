@@ -9,6 +9,8 @@ import unittest
 from unittest import mock
 
 from ffb_bridge import config
+from ffb_bridge.control import ForceActuator
+from ffb_bridge.state import ForceState, Wave
 from ffb_bridge.wheels import directinput as di
 from ffb_bridge.wheels.directinput import DirectInputForceFeedbackWheel
 from ffb_bridge.wheels.profile import DEFAULT_PROFILE, WheelProfile
@@ -22,11 +24,30 @@ def bare_wheel(profile):
     wheel._profile = profile
     wheel._constant_force = di.DICONSTANTFORCE(0)
     wheel._effect_params = di.DIEFFECT()
+    wheel._periodic = di.DIPERIODIC(0, 0, 0, 0)
+    wheel._wave_params = di.DIEFFECT()
+    wheel._wave_effect = None
+    wheel._wave_shape = None
     wheel._device = None
     wheel._effect = None
     wheel._acquires = 0
     wheel._acquire = lambda _device: setattr(wheel, "_acquires", wheel._acquires + 1)
     return wheel
+
+
+class FakeWheel:
+    def __init__(self):
+        self.forces = []
+        self.waves = []
+
+    def pump(self):
+        pass
+
+    def set_force(self, magnitude):
+        self.forces.append(magnitude)
+
+    def set_wave(self, magnitude, period_ms, shape):
+        self.waves.append((magnitude, period_ms, shape))
 
 
 class ProfileResolutionTest(unittest.TestCase):
@@ -108,6 +129,82 @@ class MotorBehaviourTest(unittest.TestCase):
     def test_explicit_profile_is_used_instead_of_resolution(self):
         explicit = WheelProfile(key="explicit", display_name="Explicit", max_force=10)
         self.assertIs(bare_wheel(explicit).profile, explicit)
+
+    def test_wave_is_clamped_to_the_profile_and_uses_microseconds(self):
+        wheel = bare_wheel(WheelProfile(key="narrow", display_name="Narrow", max_force=4000))
+        wheel._ensure_wave_effect = lambda shape: None
+        wheel._wave_set_parameters = lambda *args: 0
+
+        wheel.set_wave(9_999, 50, "sine")
+
+        self.assertEqual(wheel._periodic.dwMagnitude, 4000)
+        self.assertEqual(wheel._periodic.dwPeriod, 50_000)
+
+    def test_failed_wave_update_reacquires_and_retries_once(self):
+        wheel = bare_wheel(WheelProfile(key="retry", display_name="Retry"))
+        wheel._ensure_wave_effect = lambda shape: None
+        results = [-1, 0]
+        wheel._wave_set_parameters = lambda *args: results.pop(0)
+
+        wheel.set_wave(100, 25, "square")
+
+        self.assertEqual(wheel._acquires, 1)
+        self.assertEqual(wheel._periodic.dwMagnitude, 100)
+
+    def test_zero_wave_stops_the_periodic_effect(self):
+        wheel = bare_wheel(WheelProfile(key="quiet", display_name="Quiet"))
+        effect = object()
+        stops = []
+        wheel._wave_effect = effect
+        wheel._wave_stop = lambda target: stops.append(target) or 0
+
+        self.assertEqual(wheel.set_wave(0, 0, None), 0)
+        self.assertEqual(stops, [effect])
+
+    def test_unknown_waveform_stops_without_creating_an_effect(self):
+        wheel = bare_wheel(WheelProfile(key="quiet", display_name="Quiet"))
+        wheel._ensure_wave_effect = lambda shape: self.fail("must not create an effect")
+
+        self.assertEqual(wheel.set_wave(100, 25, "noise"), 0)
+
+
+class ActuatorWaveTest(unittest.TestCase):
+    def test_wave_is_applied_only_when_it_changes(self):
+        wheel = FakeWheel()
+        state = ForceState()
+        actuator = ForceActuator(wheel, state)
+
+        state.submit(0, wave=Wave(3000, 50, "sine"))
+        actuator.step(0.0)
+        actuator.step(0.1)
+
+        self.assertEqual(wheel.waves, [(3000, 50, "sine")])
+
+    def test_clearing_the_wave_stops_it(self):
+        wheel = FakeWheel()
+        state = ForceState()
+        actuator = ForceActuator(wheel, state)
+        state.submit(0, wave=Wave(3000, 50, "sine"))
+        actuator.step(0.0)
+
+        state.submit(0)
+        actuator.step(0.1)
+
+        self.assertEqual(wheel.waves, [(3000, 50, "sine"), (0, 0, None)])
+
+    def test_wave_is_applied_without_a_force_change(self):
+        wheel = FakeWheel()
+        state = ForceState()
+        actuator = ForceActuator(wheel, state)
+        state.submit(250)
+        actuator.step(0.0)
+        wheel.forces.clear()
+
+        state.submit(250, wave=Wave(1500, 25, "square"))
+        actuator.step(0.1)
+
+        self.assertEqual(wheel.forces, [])
+        self.assertEqual(wheel.waves, [(1500, 25, "square")])
 
 
 class ShimContractTest(unittest.TestCase):

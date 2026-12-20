@@ -9,7 +9,7 @@ import unittest
 
 from ffb_bridge import config
 from ffb_bridge.server import create_server
-from ffb_bridge.state import ForceState
+from ffb_bridge.state import ForceState, Wave
 
 
 class ForceEndpointTest(unittest.TestCase):
@@ -38,8 +38,11 @@ class ForceEndpointTest(unittest.TestCase):
         finally:
             connection.close()
 
-    def post_force(self, magnitude):
-        body = json.dumps({"cmd": "force", "mag": magnitude})
+    def post_force(self, magnitude, wave=None):
+        payload = {"cmd": "force", "mag": magnitude}
+        if wave is not None:
+            payload["wave"] = wave
+        body = json.dumps(payload)
         return self.request("POST", body=body, headers={"Content-Type": "application/json"})
 
     def test_force_sample_reaches_the_state(self):
@@ -48,6 +51,38 @@ class ForceEndpointTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body, b"OK")
         self.assertEqual(self.state.target(), 1234)
+
+    def test_wave_sample_reaches_the_state(self):
+        status, _headers, _body = self.post_force(
+            500, {"mag": 2500, "period": 40, "shape": "sine"}
+        )
+
+        self.assertEqual(status, 200)
+        self.assertEqual(self.state.target(), 500)
+        self.assertEqual(
+            self.state.wave_target(), Wave(magnitude=2500, period_ms=40, shape="sine")
+        )
+
+    def test_force_without_wave_clears_the_wave(self):
+        self.post_force(0, {"mag": 2500, "period": 40, "shape": "sine"})
+        self.post_force(0)
+
+        self.assertIsNone(self.state.wave_target())
+
+    def test_unusable_wave_is_ignored(self):
+        cases = [
+            {"mag": 2500, "period": 0, "shape": "sine"},
+            {"mag": 0, "period": 40, "shape": "sine"},
+            {"mag": 2500, "period": 40, "shape": None},
+            {"mag": "loud", "period": 40, "shape": "sine"},
+            {"mag": 2500, "period": 40},
+            "sine",
+        ]
+        for wave in cases:
+            with self.subTest(wave=wave):
+                self.post_force(0, {"mag": 2500, "period": 40, "shape": "sine"})
+                self.post_force(0, wave)
+                self.assertIsNone(self.state.wave_target())
 
     def test_first_contact_is_announced_once(self):
         self.post_force(100)

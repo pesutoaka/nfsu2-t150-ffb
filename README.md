@@ -76,6 +76,8 @@ const FORCE_GAIN = 0.75;    // Strength multiplier (0.5 = light, 0.75 = balanced
 const DEADZONE_S8 = 3;      // Ignores tiny jitter when driving in a straight line
 ```
 
+`FORCE_GAIN` scales both the steering force and the road-surface vibration.
+
 Do not edit the other two constants at the top of `bridge.js`, `BRIDGE_URL` and `BINDING_NAME`. The launcher sets the URL for the port the bridge opened, and the binding name must match `ffb_bridge/config.py`.
 
 > **Pro Tip (Steering Angle):** By default, the T150 rotates 1080 degrees (3 full turns), which feels slow for an arcade racer like *Underground 2*. Open Windows Run (`Win + R`), type `joy.cpl`, open **Thrustmaster T150 Properties**, and lower the **Rotation Angle** to **270-360 degrees** for snappy arcade handling!
@@ -165,7 +167,7 @@ Each file owns one job, so a change in one area does not ripple through the othe
 | :--- | :--- |
 | `ffb_bridge/config.py` | Paths, host/port, CDP binding name and timings (no wheel data), read from `.env` |
 | `ffb_bridge/ports.py` | Port candidates, the free-port probe and the `.ffb_port` file |
-| `ffb_bridge/state.py` | Thread-safe "what force did the page last ask for" |
+| `ffb_bridge/state.py` | Thread-safe "what force and wave did the page last ask for" |
 | `ffb_bridge/control.py` | The loop that pushes state to the wheel and keeps it alive |
 | `ffb_bridge/server.py` | The local HTTP endpoint the shim/relay posts to |
 | `ffb_bridge/bridge.py` | Wires wheel + state + server together (`t150_ffb_bridge.py` calls this) |
@@ -178,7 +180,7 @@ Everything that talks to a wheel sits behind one seam, `ffb_bridge/wheels/`:
 | Module | Responsibility |
 | :--- | :--- |
 | `ffb_bridge/wheels/winapi.py` | ctypes structures, GUIDs, vtable lookup, hidden message window |
-| `ffb_bridge/wheels/directinput.py` | Finds a wheel and owns its DirectInput constant-force effect |
+| `ffb_bridge/wheels/directinput.py` | Finds a wheel and owns its DirectInput constant-force and periodic effects |
 | `ffb_bridge/wheels/profile.py` | `WheelProfile`: the data that differs between wheels |
 | `ffb_bridge/wheels/registry.py` | Known profiles and which attached device to drive |
 | `ffb_bridge/wheels/thrustmaster.py` | The T150's numbers; the only model-specific Python file |
@@ -212,7 +214,7 @@ git config core.hooksPath githooks
 
 Use `git commit --no-verify` to skip the hook.
 
-The Python tests cover wheel-profile resolution and device selection, force clamping and the acquire retry, the self-test policy, the local HTTP endpoint, and that the Python profile agrees with the shim's copy. The Node tests evaluate `bridge.js` in a VM context and check device impersonation, game identity, report decoding, the deadzone, stop reports, effect-slot numbering and motor release. DirectInput itself still needs real hardware to exercise.
+The Python tests cover wheel-profile resolution and device selection, force and wave clamping and the acquire retry, the self-test policy, the local HTTP endpoint, and that the Python profile agrees with the shim's copy. The Node tests evaluate `bridge.js` in a VM context and check device impersonation, game identity, report decoding, the wave path, the deadzone, stop reports, effect-slot numbering and motor release. DirectInput itself still needs real hardware to exercise.
 
 ### Debugging the game runtime
 

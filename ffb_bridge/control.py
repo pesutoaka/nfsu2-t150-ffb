@@ -9,10 +9,10 @@ from . import config
 
 
 class ForceActuator:
-    """Drives an actuator from force samples.
+    """Drives an actuator from force and wave samples.
 
-    Depends only on the two methods it uses (``pump`` and ``set_force``), so any
-    object with that shape can stand in for the real wheel.
+    Depends only on the methods it uses (``pump``, ``set_force`` and
+    ``set_wave``), so any object with that shape can stand in for the real wheel.
     """
 
     def __init__(self, wheel, state, tick_interval: float = config.TICK_INTERVAL):
@@ -20,6 +20,7 @@ class ForceActuator:
         self._state = state
         self._tick_interval = tick_interval
         self._applied = None
+        self._applied_wave = None
         self._refreshed_at = 0.0
         self._stopped = threading.Event()
 
@@ -33,14 +34,24 @@ class ForceActuator:
     def step(self, now: float) -> None:
         """Apply one update; only touches the motor when something changed."""
         target = self._state.target(now)
-        if target == self._applied and not self._needs_refresh(target, now):
-            return
-        self._applied = target
-        self._refreshed_at = now
-        self._wheel.set_force(target)
+        if target != self._applied or self._needs_refresh(target, now):
+            self._applied = target
+            self._refreshed_at = now
+            self._wheel.set_force(target)
+        self._apply_wave()
 
     def stop(self) -> None:
         self._stopped.set()
+
+    def _apply_wave(self) -> None:
+        wave = self._state.wave_target()
+        if wave == self._applied_wave:
+            return
+        self._applied_wave = wave
+        if wave is None:
+            self._wheel.set_wave(0, 0, None)
+        else:
+            self._wheel.set_wave(wave.magnitude, wave.period_ms, wave.shape)
 
     def _needs_refresh(self, target: int, now: float) -> bool:
         """DirectInput forgets a force it has not seen recently; re-send it."""

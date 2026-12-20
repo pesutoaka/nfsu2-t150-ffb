@@ -6,6 +6,7 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import config, ports
+from .state import Wave
 
 
 class _CorsHandler(BaseHTTPRequestHandler):
@@ -28,22 +29,40 @@ class _CorsHandler(BaseHTTPRequestHandler):
         return
 
 
-def _read_force_magnitude(handler) -> int:
-    """Extract ``mag`` from a ``{"cmd": "force"}`` body, tolerating junk."""
+def _read_wave(value):
+    """Parse the optional ``wave`` object; ``None`` when absent or unusable."""
+    if not isinstance(value, dict):
+        return None
+    shape = value.get("shape")
+    if not isinstance(shape, str):
+        return None
+    try:
+        magnitude = int(value.get("mag", 0))
+        period = int(value.get("period", 0))
+    except (TypeError, ValueError):
+        return None
+    if magnitude <= 0 or period <= 0:
+        return None
+    return Wave(magnitude=magnitude, period_ms=period, shape=shape)
+
+
+def _read_force_sample(handler):
+    """Extract ``mag`` and the optional ``wave`` from a force body, tolerating junk."""
     length = int(handler.headers.get("Content-Length") or 0)
     if length <= 0:
-        return 0
+        return 0, None
     try:
         payload = json.loads(handler.rfile.read(length).decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
         print("[Bridge] Ignoring malformed force payload")
-        return 0
+        return 0, None
     if not isinstance(payload, dict) or payload.get("cmd") != "force":
-        return 0
+        return 0, None
     try:
-        return int(payload.get("mag", 0))
+        magnitude = int(payload.get("mag", 0))
     except (TypeError, ValueError):
-        return 0
+        magnitude = 0
+    return magnitude, _read_wave(payload.get("wave"))
 
 
 def build_handler(state, on_client=None):
@@ -57,8 +76,8 @@ def build_handler(state, on_client=None):
             self._respond(200)
 
         def do_POST(self):
-            magnitude = _read_force_magnitude(self)
-            if state.submit(magnitude) and on_client is not None:
+            magnitude, wave = _read_force_sample(self)
+            if state.submit(magnitude, wave=wave) and on_client is not None:
                 on_client()
             self._respond(200)
 
